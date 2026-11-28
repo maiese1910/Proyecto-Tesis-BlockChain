@@ -73,10 +73,42 @@ const BlockchainVerifier = ({ initialHash }) => {
   const [labText, setLabText] = useState(BASELINE_AVALANCHE_DOC);
   const [labOrigHash, setLabOrigHash] = useState('');
   const [labCurHash, setLabCurHash] = useState('');
+  const [userGeneratedHashes, setUserGeneratedHashes] = useState([]);
   const fileVerifyRef = useRef(null);
 
   useEffect(() => {
     computeSha256Hex(BASELINE_AVALANCHE_DOC).then(setLabOrigHash);
+  }, []);
+
+  useEffect(() => {
+    const syncMyHashes = () => {
+      try {
+        const bc = JSON.parse(localStorage.getItem('usm_blockchain_records') || '[]');
+        const pub = JSON.parse(localStorage.getItem('usm_pub_history') || '[]');
+        const seen = new Set(SAMPLE_HASHES.map(s => s.hash.toUpperCase()));
+        const merged = [];
+        for (const r of [...bc, ...pub]) {
+          const h = (r?.hash || r?.blockchainHash || '').trim();
+          if (!h) continue;
+          const key = h.toUpperCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          merged.push({
+            hash: h,
+            label: `${r.solicitudCode || r.pubCode || 'Expediente'} · ${(r.ownerName || r.owner_name || r.nombre || 'Titular').split(' ').slice(0, 2).join(' ')}`,
+            note: `${r.documentType || r.tramite || 'Título Universitario'} (${r.cedula || 'S/C'})`
+          });
+        }
+        setUserGeneratedHashes(merged.slice(0, 6));
+      } catch (_) {}
+    };
+    syncMyHashes();
+    window.addEventListener('usm_records_updated', syncMyHashes);
+    window.addEventListener('storage', syncMyHashes);
+    return () => {
+      window.removeEventListener('usm_records_updated', syncMyHashes);
+      window.removeEventListener('storage', syncMyHashes);
+    };
   }, []);
 
   useEffect(() => {
@@ -162,7 +194,28 @@ const BlockchainVerifier = ({ initialHash }) => {
     setLoading(true);
     setResult(null);
 
-    const cleanInput = hashToVerify.trim();
+    let cleanInput = hashToVerify.trim();
+    let proofParam = '';
+
+    // Si el usuario pegó la URL completa del QR (?hash=0x...&v=...), extraer hash y firma HMAC
+    if (cleanInput.includes('hash=')) {
+      try {
+        const qPart = cleanInput.includes('?') ? cleanInput.split('?')[1] : cleanInput;
+        const sp = new URLSearchParams(qPart);
+        if (sp.get('hash')) cleanInput = sp.get('hash').trim();
+        if (sp.get('v')) proofParam = sp.get('v').trim();
+      } catch (_) {}
+    }
+    if (!proofParam && typeof window !== 'undefined' && window.location.search) {
+      try {
+        const curSp = new URLSearchParams(window.location.search);
+        const urlH = (curSp.get('hash') || '').trim();
+        if (urlH && urlH.replace(/^0x/i, '').toUpperCase() === cleanInput.replace(/^0x/i, '').toUpperCase()) {
+          proofParam = (curSp.get('v') || '').trim();
+        }
+      } catch (_) {}
+    }
+
     let data = null;
 
     // 1. Intento de verificación On-Chain en Ethereum Sepolia (Smart Contract)
@@ -171,6 +224,7 @@ const BlockchainVerifier = ({ initialHash }) => {
       if (onChainData && onChainData.exists) {
         data = {
           exists: true,
+          canonicalHash: cleanInput,
           isOnChainSmartContract: true,
           ownerName: onChainData.ownerName,
           cedula: onChainData.cedula,
@@ -186,16 +240,17 @@ const BlockchainVerifier = ({ initialHash }) => {
       console.warn("Consulta On-Chain directa no disponible:", chainErr);
     }
 
-    // 2. Consulta al Servidor Backend de la Plataforma (Flask + Supabase / Memoria)
+    // 2. Consulta al Servidor Backend de la Plataforma (Flask + Supabase / Memoria / Firma HMAC)
     if (!data || !data.exists) {
       try {
         const backendRes = await Promise.race([
-          blockchainAPI.verify(cleanInput),
-          new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 4000))
+          blockchainAPI.verify(cleanInput, proofParam),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 4500))
         ]);
         if (backendRes && backendRes.exists) {
           data = {
             ...backendRes,
+            canonicalHash: backendRes.canonicalHash || cleanInput,
             isOnChainSmartContract: Boolean(backendRes.isOnChainSmartContract)
           };
         }
@@ -205,7 +260,7 @@ const BlockchainVerifier = ({ initialHash }) => {
     } else {
       // Si ya existía On-Chain, consultar metadatos enriquecidos del backend sin bloquear
       try {
-        const extraRes = await blockchainAPI.verify(cleanInput);
+        const extraRes = await blockchainAPI.verify(cleanInput, proofParam);
         if (extraRes && extraRes.exists) {
           data = {
             ...data,
@@ -216,37 +271,65 @@ const BlockchainVerifier = ({ initialHash }) => {
       } catch (_) {}
     }
 
-    // 3. Fallback de Almacenamiento Local (usm_blockchain_records y usm_pub_history)
+    // 3. Fallback de Almacenamiento Local (busca por hash principal, pubHash, fileHash de archivo físico, solicitudCode, pubCode o apostilleNumber)
     if (!data || !data.exists) {
       try {
         const localHistory = JSON.parse(localStorage.getItem('usm_pub_history') || '[]');
         const bcRecords = JSON.parse(localStorage.getItem('usm_blockchain_records') || '[]');
         const normInput = cleanInput.replace(/^0x/i, '').toUpperCase();
 
+        const matchesCandidate = (val) => Boolean(val) && String(val).trim().replace(/^0x/i, '').toUpperCase() === normInput;
+
         const findRecord = (arr) => arr.find(r => {
           if (!r) return false;
-          const h = (r.hash || r.document_hash || r.blockchainHash || '').replace(/^0x/i, '').toUpperCase();
-          return h === normInput;
+          return (
+            matchesCandidate(r.hash) ||
+            matchesCandidate(r.document_hash) ||
+            matchesCandidate(r.blockchainHash) ||
+            matchesCandidate(r.pubHash || r.pub_hash) ||
+            matchesCandidate(r.fileHash || r.file_hash) ||
+            matchesCandidate(r.optFileHash || r.opt_file_hash) ||
+            matchesCandidate(r.solicitudCode || r.solicitud_code) ||
+            matchesCandidate(r.pubCode || r.pub_code || r.stablePubCode) ||
+            matchesCandidate(r.apostilleNumber || r.apostille_number) ||
+            (isPlausibleTxHash(r.txHash || r.tx_hash) && matchesCandidate(r.txHash || r.tx_hash))
+          );
         });
 
         const localMatch = findRecord(bcRecords) || findRecord(localHistory);
 
         if (localMatch) {
+          const canonicalH = localMatch.hash || localMatch.blockchainHash || cleanInput;
           const candidateTx = localMatch.txHash || localMatch.tx_hash || null;
           data = {
             exists: true,
+            canonicalHash: canonicalH,
             isOnChainSmartContract: false,
-            ownerName: localMatch.ownerName || localMatch.owner_name || localMatch.formData?.nombre_completo || 'Titular Registrado',
+            ownerName: localMatch.ownerName || localMatch.owner_name || localMatch.nombre || localMatch.formData?.nombre_completo || 'Titular Registrado',
             cedula: localMatch.cedula || localMatch.formData?.cedula || 'V-00000000',
-            documentType: localMatch.documentType || localMatch.document_type || localMatch.formData?.tramite || 'Título de Grado USM',
-            timestamp: localMatch.timestamp || Math.floor(new Date(localMatch.created_at || Date.now()).getTime() / 1000),
-            txHash: isPlausibleTxHash(candidateTx, cleanInput) ? candidateTx : 'PENDIENTE_ANCLAJE_ONCHAIN',
-            status: localMatch.status || 'CERTIFICADO_MPPEU',
+            documentType: localMatch.documentType || localMatch.document_type || localMatch.tramite || localMatch.formData?.tramite || 'Título de Grado USM',
+            timestamp: localMatch.timestamp || Math.floor(new Date(localMatch.createdAt || localMatch.created_at || Date.now()).getTime() / 1000),
+            txHash: isPlausibleTxHash(candidateTx, canonicalH) ? candidateTx : 'PENDIENTE_ANCLAJE_ONCHAIN',
+            status: localMatch.status || 'PENDIENTE_COTEJO_MPPEU',
             isRevoked: Boolean(localMatch.isRevoked || (localMatch.status || '').includes('Rechazado') || (localMatch.status || '').includes('Revocado')),
             rejectionReason: localMatch.rejectionReason,
             verifiedBy: localMatch.verifiedBy || localMatch.mppeuOfficer,
-            solicitudCode: localMatch.solicitudCode,
+            solicitudCode: localMatch.solicitudCode || localMatch.pubCode,
             apostilleNumber: localMatch.apostilleNumber
+          };
+        } else if (labOrigHash && normInput === labOrigHash.toUpperCase()) {
+          data = {
+            exists: true,
+            canonicalHash: `0x${labOrigHash}`,
+            isOnChainSmartContract: false,
+            ownerName: 'MAURO DANIEL MAIESE FERREIRA',
+            cedula: 'V-28.315.101',
+            documentType: 'Título de Ingeniero de Sistemas — USM (Referencia SHA-256)',
+            timestamp: Math.floor(new Date('2026-10-24T14:32:00Z').getTime() / 1000),
+            txHash: 'PENDIENTE_ANCLAJE_ONCHAIN',
+            status: 'CERTIFICADO_MPPEU',
+            isRevoked: false,
+            solicitudCode: 'GTU-2026-USM-LAB'
           };
         }
       } catch (e) {
@@ -484,6 +567,38 @@ const BlockchainVerifier = ({ initialHash }) => {
             </span>
           )}
         </div>
+
+        {/* Hashes reales emitidos por el estudiante en su sesión actual */}
+        {userGeneratedHashes.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.85rem' }}>
+            <span style={{ fontSize: '0.74rem', color: 'var(--color-sienna-brown)', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 700 }}>
+              Mis Hashes Emitidos:
+            </span>
+            {userGeneratedHashes.map((item) => (
+              <button
+                key={item.hash}
+                onClick={() => {
+                  setHashInput(item.hash);
+                  handleVerify(item.hash);
+                }}
+                style={{
+                  fontSize: '0.76rem',
+                  padding: '0.35rem 0.75rem',
+                  background: 'var(--color-blush-peach)',
+                  border: '1px solid rgba(93, 42, 26, 0.25)',
+                  borderRadius: 'var(--radius-pill)',
+                  color: 'var(--color-sienna-brown)',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease'
+                }}
+                title={`${item.note} — ${item.hash}`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Botones de Hashes de Prueba para Evaluación Académica */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '2rem' }}>
@@ -1104,8 +1219,12 @@ const BlockchainVerifier = ({ initialHash }) => {
       {/* Modal de Certificado Digital con QR */}
       {showCertModal && (
         <DigitalCertificate
-          docHash={hashInput.trim()}
+          docHash={result?.canonicalHash || hashInput.trim()}
           onClose={() => setShowCertModal(false)}
+          onVerifyHash={(h) => {
+            setHashInput(h);
+            handleVerify(h);
+          }}
         />
       )}
 

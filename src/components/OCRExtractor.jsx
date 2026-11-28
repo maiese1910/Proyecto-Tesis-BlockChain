@@ -238,10 +238,11 @@ export const safeString = (v) => {
   ];
 
   /**
-   * Preprocesamiento visual en Canvas HTML5 para diplomas con fuentes góticas:
-   * 1. Re-escalado bicúbico a alta densidad DPI.
-   * 2. Atenuación de texturas y marcas de agua de fondo.
-   * 3. Umbralización adaptativa de alto contraste (tinta oscura a negro puro, fondo a blanco puro).
+   * Preprocesamiento visual en Canvas HTML5 para diplomas universitarios:
+   * 1. Re-escalado bicúbico de alta densidad DPI (~2000px).
+   * 2. Estiramiento de contraste por percentiles (5%-96%) sobre la zona útil central
+   *    para NO quemar trazos finos, tinta azul/gris ni cédulas en notas marginales.
+   * 3. Realce suave de nitidez (unsharp mask ligero) preservando escala de grises natural.
    */
   const preprocessImageCanvas = (imageSrc) => {
     return new Promise((resolve) => {
@@ -253,40 +254,112 @@ export const safeString = (v) => {
         try {
           const canvas = document.createElement("canvas");
           const ctx = canvas.getContext("2d");
-          // Escalar a resolución óptima para reconocimiento de caracteres (mínimo 1600px)
-          const scale = Math.max(1.2, Math.min(2.2, 1800 / (img.width || 1)));
-          canvas.width = Math.round(img.width * scale);
-          canvas.height = Math.round(img.height * scale);
+          const scale = Math.max(1.25, Math.min(2.4, 2000 / (img.width || 1)));
+          const w = Math.round(img.width * scale);
+          const h = Math.round(img.height * scale);
+          canvas.width = w;
+          canvas.height = h;
 
           ctx.imageSmoothingEnabled = true;
           ctx.imageSmoothingQuality = "high";
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, w, h);
 
-          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const imgData = ctx.getImageData(0, 0, w, h);
           const d = imgData.data;
 
-          // Estiramiento suave de contraste en escala de grises (evita quemar sombras o bordes del pergamino)
-          let minLum = 255, maxLum = 0;
-          for (let i = 0; i < d.length; i += 16) {
-            const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-            if (lum < minLum) minLum = lum;
-            if (lum > maxLum) maxLum = lum;
+          // Histograma sobre el 84% interior para ignorar marcos oscuros de mesa/escáner
+          const hist = new Uint32Array(256);
+          let sampleCount = 0;
+          const xStart = Math.floor(w * 0.08), xEnd = Math.ceil(w * 0.92);
+          const yStart = Math.floor(h * 0.08), yEnd = Math.ceil(h * 0.92);
+          for (let y = yStart; y < yEnd; y += 2) {
+            for (let x = xStart; x < xEnd; x += 2) {
+              const idx = (y * w + x) * 4;
+              const lum = Math.min(255, Math.max(0, Math.round(0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2])));
+              hist[lum]++;
+              sampleCount++;
+            }
           }
-          const range = Math.max(40, maxLum - minLum);
 
-          for (let i = 0; i < d.length; i += 4) {
-            const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-            let norm = ((gray - minLum) / range) * 255;
-            // Curva sigmoide suave para realzar tinta sin destruir trazos finos
-            const val = norm > 185 ? 255 : norm < 55 ? 0 : Math.round(norm);
-            d[i] = val;
-            d[i + 1] = val;
-            d[i + 2] = val;
+          let pLow = 20, pHigh = 235;
+          if (sampleCount > 100) {
+            let acc = 0;
+            const lowTarget = sampleCount * 0.03;
+            const highTarget = sampleCount * 0.96;
+            for (let v = 0; v < 256; v++) {
+              acc += hist[v];
+              if (acc >= lowTarget) { pLow = v; break; }
+            }
+            acc = 0;
+            for (let v = 0; v < 256; v++) {
+              acc += hist[v];
+              if (acc >= highTarget) { pHigh = v; break; }
+            }
           }
+          const range = Math.max(50, pHigh - pLow);
+          const grayBuf = new Uint8ClampedArray(w * h);
+
+          for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+            const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            let norm = ((gray - pLow) / range);
+            norm = Math.min(1, Math.max(0, norm));
+            // Gamma leve (0.9) para oscurecer tinta tenue de máquina de escribir / caligrafía sin borrar bordes
+            const val = norm > 0.94 ? 255 : Math.round(Math.pow(norm, 0.9) * 255);
+            grayBuf[p] = val;
+          }
+
+          // Filtro de nitidez ligero 3x3 (realza letras pequeñas de Cédula y nombres caligráficos)
+          for (let y = 1; y < h - 1; y++) {
+            for (let x = 1; x < w - 1; x++) {
+              const p = y * w + x;
+              const center = grayBuf[p];
+              const lap = 5 * center - grayBuf[p - 1] - grayBuf[p + 1] - grayBuf[p - w] - grayBuf[p + w];
+              const sharp = Math.min(255, Math.max(0, Math.round(center * 0.55 + lap * 0.45)));
+              const idx = p * 4;
+              d[idx] = sharp;
+              d[idx + 1] = sharp;
+              d[idx + 2] = sharp;
+            }
+          }
+
           ctx.putImageData(imgData, 0, 0);
           resolve(canvas.toDataURL("image/png"));
         } catch (canvasErr) {
           console.warn("Fallo preprocesamiento canvas, usando imagen original:", canvasErr);
+          resolve(imageSrc);
+        }
+      };
+      img.onerror = () => resolve(imageSrc);
+      img.src = imageSrc;
+    });
+  };
+
+  /**
+   * Recorte espacial de la Región de Interés (ROI) central del pergamino (y: 16%..86%, x: 4%..96%)
+   * donde residen el nombre del graduando y la cédula de identidad, eliminando escudos góticos y firmas inferiores.
+   */
+  const cropCentralBodyCanvas = (imageSrc) => {
+    return new Promise((resolve) => {
+      const img = new Image();
+      if (imageSrc && !imageSrc.startsWith("data:") && !imageSrc.startsWith("blob:")) {
+        img.crossOrigin = "Anonymous";
+      }
+      img.onload = () => {
+        try {
+          const sx = Math.round(img.width * 0.04);
+          const sy = Math.round(img.height * 0.15);
+          const sw = Math.max(100, Math.round(img.width * 0.92));
+          const sh = Math.max(100, Math.round(img.height * 0.72));
+          const scale = Math.max(1.3, Math.min(2.6, 1900 / sw));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(sw * scale);
+          canvas.height = Math.round(sh * scale);
+          const ctx = canvas.getContext("2d");
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/png"));
+        } catch (_) {
           resolve(imageSrc);
         }
       };
@@ -398,41 +471,54 @@ export const safeString = (v) => {
 
     // 3. Titular / Graduando Universal (ULA, UCV, USM, USMA, LUZ, UC, UPEL, etc.) — NUNCA autocompletar con datos de sesión ajenos al diploma
     let titular = null;
-    const HEADER_NOISE_RE = /\b(?:rep[uú]blica|bolivariana|venezuela|panam[aá]|universidad|universidab|instituto|colegio|facultad|facultab|escuela|rector|rectora|vicerrector|secretar[ií][oa]|decano|decana|registrador|ministerio|poder\s+popular|consejo|diploma|grado\s+acad[eé]mico|autoridad|leyes|requisitos|t[ií1]tulo|licenciad[oa]|ingenier[ií]?[oa]|abogad[oa]|m[eé]dic[oa]|cirujan[oa]|odont[oó]log[oa]|farmac[eé]utic[oa]|arquitect[oa]|economista|contador|educaci[oó]n|derecho|ciencias|pol[ií]ticas|medicina|sistemas|computaci[oó]n|administraci[oó]n|contadur[ií]a|comunicaci[oó]n|registrado|libro|tomo|folio|acta|hago\s+saber|hace\s+saber|confiere|contiere|otorga|constar|firmado|sellado|caracas|m[eé]rida|maracaibo|valencia|barquisimeto)\b/i;
+    const HEADER_NOISE_RE = /\b(?:rep[uú]blica|bolivariana|venezuela|panam[aá]|universidad|universidab|instituto|colegio|facultad|facultab|escuela|rector|rectora|vicerrector|secretar[ií][oa]|decano|decana|registrador|ministerio|poder\s+popular|consejo|diploma|grado\s+acad[eé]mico|autoridad|autoridades|leyes|requisitos|t[ií1]tulo|licenciad[oa]|ingenier[ií]?[oa]|abogad[oa]|m[eé]dic[oa]|cirujan[oa]|odont[oó]log[oa]|odontolog[ií]a|farmac[eé]utic[oa]|farmacia|arquitect[oa]|arquitectura|economista|econom[ií]a|contador|educaci[oó]n|derecho|ciencias|pol[ií]ticas|medicina|sistemas|computaci[oó]n|inform[aá]tica|telecomunicaciones|administraci[oó]n|contadur[ií]a|comunicaci[oó]n|enfermer[ií]a|psicolog[ií]a|humanidades|relaciones|industriales|internacionales|estudios|nutrici[oó]n|diet[eé]tica|bioan[aá]lisis|fisioterapia|filosof[ií]a|agronom[ií]a|veterinaria|biolog[ií]a|qu[ií]mica|f[ií]sica|matem[aá]tica|promoci[oó]n|menci[oó]n|cum\s+laude|summa|magna|expediente|aprobado|registrado|libro|tomo|folio|acta|hago\s+saber|hace\s+saber|confiere|contiere|otorga|constar|firmado|sellado|caracas|m[eé]rida|maracaibo|valencia|barquisimeto)\b/i;
 
     const cleanPersonName = (rawCand) => {
       if (!rawCand || typeof rawCand !== "string") return null;
       let cand = rawCand.trim().replace(/\s+/g, " ");
-      for (let i = 0; i < 3; i++) {
-        cand = cand.replace(/^(?:que|a\s+favor\s+de|a\s+la\s+ciudadana|al\s+ciudadano|el\s+ciudadano|la\s+ciudadana|al\s+bachiller|a\s+la\s+bachiller|el\s+bachiller|la\s+bachiller|ciudadan[oa]|bachiller|br\.?|lic\.?|ing\.?|dr\.?|dra\.?|sr\.?|sra\.?|don|do[ñn]a|a|al|de|por|[:;#\-,.\s])+\s*/i, "").trim();
+      // Limpiar artefactos de bordes ornamentales de pergaminos (|, 1, !, ~, «, »)
+      cand = cand.replace(/^(?:\s*[|!~«»*_—–•·°º]+\s*|\s*\b[1lI|]\s+)+/g, "").replace(/(?:\s+[1lI|]\b\s*|\s*[|!~«»*_—–•·°º]+\s*)+$/g, "").trim();
+      for (let i = 0; i < 4; i++) {
+        cand = cand.replace(/^(?:que|a\s+favor\s+de|otorgado\s+a|conferido\s+a|se\s+confiere\s+a|a\s+la\s+ciudadana|al\s+ciudadano|el\s+ciudadano|la\s+ciudadana|al\s+bachiller|a\s+la\s+bachiller|el\s+bachiller|la\s+bachiller|al\s+graduando|a\s+la\s+graduanda|el\s+graduando|la\s+graduanda|ciudadan[oa]|bachiller|joven|br\.?|lic\.?|ing\.?|dr\.?|dra\.?|sr\.?|sra\.?|don|do[ñn]a|a|al|de|por|[:;#\-,.\s])+\s*/i, "").trim();
       }
-      cand = cand.replace(/\s*(?:,\s*)?(?:titular\s+de\s+la\s+c[eé]dula|portador(?:a)?\s+de\s+la\s+c[eé]dula|titular|portador(?:a)?|c[eé]dula\s+de\s+identidad|c[eé]dula|de\s+la\s+c[eé]dula|c\.?\s*i\.?(?:\s|[:#\-n°º]|$)|pasaporte|natural\s+de\b|nacid[oa]\s+en\b|nacid[oa]\s+el\b|venezolan[oa]\b|paname[ñn][oa]\b|colombian[oa]\b|mayor\s+de\s+edad|quien\s+cumpli|ha\s+cumplido|cumpli[oó]|habiendo\s+cumplido|por\s+haber|por\s+lo\s+cual|opt[oó]\s+al|aspir[oó]\s+al|para\s+optar|el\s+t[ií1]tulo|el\s+t[ií1]tvlo|el\s+grado|se\s+le\s+confiere)[\s\S]*$/i, "").trim();
-      cand = cand.replace(/^[,;:\-#*"'()[\]{}\s]+|[,;:\-#*"'()[\]{}\s]+$/g, "").trim();
-      if (cand.length < 5 || cand.length > 65) return null;
+      cand = cand.replace(/\s*(?:,\s*)?(?:titular\s+de\s+la\s+c[eé]dula|portador(?:a)?\s+de\s+la\s+c[eé]dula|identificad[oa]\s+con|con\s+c[eé]dula|titular|portador(?:a)?|c[eé]dula\s+de\s+identidad|c[eé]dula|de\s+la\s+c[eé]dula|c\.?\s*i\.?(?:\s|[:#\-n°º]|$)|n[°ºo.]+\s*\d|nro\.?\s*\d|pasaporte|natural\s+de\b|nacid[oa]\s+en\b|nacid[oa]\s+el\b|venezolan[oa]\b|paname[ñn][oa]\b|colombian[oa]\b|mayor\s+de\s+edad|quien\s+cumpli|ha\s+cumplido|cumpli[oó]|habiendo\s+cumplido|por\s+haber|por\s+lo\s+cual|opt[oó]\s+al|aspir[oó]\s+al|para\s+optar|el\s+t[ií1]tulo|el\s+t[ií1]tvlo|el\s+grado|se\s+le\s+confiere)[\s\S]*$/i, "").trim();
+      cand = cand.replace(/^[,;:\-#*"'()[\]{}|!~«»_—–\s]+|[,;:\-#*"'()[\]{}|!~«»_—–\s]+$/g, "").trim();
+      if (cand.length < 5 || cand.length > 68) return null;
+
+      const tokens = cand.split(/\s+/)
+        .map(t => t.replace(/^[.,]+|[.,]+$/g, ""))
+        .filter(Boolean)
+        .map(t => t.replace(/(?<=[A-ZÁÉÍÓÚÑÜ])0(?=[A-ZÁÉÍÓÚÑÜ]|$)/g, "O").replace(/(?<=[A-ZÁÉÍÓÚÑÜ])1(?=[A-ZÁÉÍÓÚÑÜ])/g, "I"));
+
+      cand = tokens.join(" ");
+      if (cand.length < 5 || cand.length > 68) return null;
       if (/\d/.test(cand) || HEADER_NOISE_RE.test(cand)) return null;
-      const tokens = cand.split(/\s+/).map(t => t.replace(/^[.,]+|[.,]+$/g, "")).filter(Boolean);
       if (tokens.length < 2 || tokens.length > 7) return null;
-      const alphaWords = tokens.filter(t => /^[A-ZÁÉÍÓÚÑa-záéíóúñ]{2,}$/.test(t));
+      const tokenRe = /^[A-ZÁÉÍÓÚÑÜa-záéíóúñü]+(?:['’-][A-ZÁÉÍÓÚÑÜa-záéíóúñü]+)*$/;
+      const alphaWords = tokens.filter(t => t.length >= 2 && tokenRe.test(t));
       if (alphaWords.length < 2) return null;
-      if (!tokens.every(t => /^[A-ZÁÉÍÓÚÑa-záéíóúñ]{1,25}$/.test(t))) return null;
+      if (!tokens.every(t => t.length >= 1 && t.length <= 28 && tokenRe.test(t))) return null;
       return cand;
     };
 
-    const delimLookahead = "(?=\\n|,|;|\\s+(?:titular|portador|natural\\s+de|nacid[oa]|venezolan[oa]|paname[ñn][oa]|mayor\\s+de\\s+edad|c[eé]dula|c\\.?\\s*i\\.?\\b|pasaporte|quien\\s+cumpli|ha\\s+cumplido|cumpli[oó]|habiendo\\s+cumplido|por\\s+haber|por\\s+lo\\s+cual|opt[oó]\\s+al|aspir[oó]\\s+al|para\\s+optar|el\\s*t[ií1]tulo|el\\s*t[ií1]tvlo|el\\s*grado|$))";
+    const nameChars = "[A-ZÁÉÍÓÚÑÜa-záéíóúñü01'’.\\-\\s]";
+    const borderPre = "(?:[|!~«»*_—–•·\\s]|\\b1\\s+)*";
+    const borderPost = "(?:\\s+1\\b|[|!~«»*_—–•·\\s])*";
+    const delimLookahead = "(?=\\n|,|;|\\s+(?:titular|portador|identificad[oa]|natural\\s+de|nacid[oa]|venezolan[oa]|paname[ñn][oa]|mayor\\s+de\\s+edad|c[eé]dula|c\\.?\\s*i\\.?\\b|pasaporte|quien\\s+cumpli|ha\\s+cumplido|cumpli[oó]|habiendo\\s+cumplido|por\\s+haber|por\\s+lo\\s+cual|opt[oó]\\s+al|aspir[oó]\\s+al|para\\s+optar|el\\s*t[ií1]tulo|el\\s*t[ií1]tvlo|el\\s*grado|$))";
 
     const titularPatterns = [
-      // Patrón 1 (Rectoral ULA / UCV / LUZ): "Hace saber: Que (el ciudadano) [TITULAR]" o "Hago saber: Que [TITULAR]"
-      new RegExp(`(?:[hfl]a[cg][eo]\\s+sa[bh]er\\s*[:;.]?\\s*(?:que\\s*[:;.]?\\s*)?(?:(?:el|la)\\s+ciudadan[oa]\\s*[:;.]?\\s*)?)\\n*([A-ZÁÉÍÓÚÑa-záéíóúñ.\\s]{5,65}?)${delimLookahead}`, "gi"),
+      // Patrón 1 (Rectoral ULA / UCV / LUZ): "Hace saber: Que (el ciudadano/bachiller) [TITULAR]"
+      new RegExp(`(?:[hfl]a[cg][eo]\\s+sa[bh]er\\s*[:;.]?\\s*\\n*(?:que\\s*[:;.]?\\s*\\n*)?(?:(?:el|la)\\s+(?:ciudadan[oa]|bachiller)\\s*[:;.]?\\s*\\n*)?)\\n*${borderPre}(${nameChars}{5,68}?)${borderPost}${delimLookahead}`, "gi"),
       // Patrón 2 (Concesión directa USM / USMA / privadas): "Hacen constar que / Confiere a / Otorga a [TITULAR]"
-      new RegExp(`(?:hacen\\s+constar\\s*(?:que)?|certifica(?:n)?\\s+que|(?:confiere|contiere|conjiere|otorga)\\s+(?!\\s*el\\s+(?:t[ií1]tulo|grado))(?:a\\s+la\\s+ciudadana|al\\s+ciudadano|a\\s+favor\\s+de|a|al|a\\s+la)?)\\s*[:;#-]?\\s*\\n*([A-ZÁÉÍÓÚÑa-záéíóúñ.\\s]{5,65}?)${delimLookahead}`, "gi"),
-      // Patrón 3 (Invertido UCV / ULA / UPEL): "el Título de [CARRERA] a / al ciudadano: [TITULAR]"
-      new RegExp(`(?:t[ií1]tulo|grado)\\s+(?:de|be)\\s*[:#-]?\\s*[^\\n]{3,70}?\\s+(?:a\\s+la\\s+ciudadana|al\\s+ciudadano|a\\s+favor\\s+de|a\\s+la|al|a)\\s*[:;#-]?\\s*\\n*([A-ZÁÉÍÓÚÑa-záéíóúñ.\\s]{5,65}?)${delimLookahead}`, "gi"),
-      // Patrón 4 (Cumplimiento): "Por cuanto (el ciudadano) [TITULAR] ha cumplido..."
-      new RegExp(`por\\s+cuanto\\s*[:;#-]?\\s*\\n*(?:(?:el|la|al)\\s+ciudadan[oa]\\s*[:;#-]?\\s*)?([A-ZÁÉÍÓÚÑa-záéíóúñ.\\s]{5,65}?)${delimLookahead}`, "gi"),
+      new RegExp(`(?:hacen\\s+constar\\s*(?:que)?|hace\\s+constar\\s*(?:que)?|certifica(?:n)?\\s+que|(?:confiere(?:n)?|contiere(?:n)?|conjiere|otorga(?:n)?|reconoce(?:n)?)\\s+(?!\\s*(?:el|la)\\s+(?:t[ií1]tulo|grado|presente\\s+t[ií1]tulo))(?:el\\s+presente\\s+diploma\\s+a|a\\s+la\\s+ciudadana|al\\s+ciudadano|al\\s+bachiller|a\\s+la\\s+bachiller|a\\s+favor\\s+de|a\\s+la|al|a)?)\\s*[:;#-]?\\s*\\n*${borderPre}(${nameChars}{5,68}?)${borderPost}${delimLookahead}`, "gi"),
+      // Patrón 3 (Invertido UCV / ULA / UPEL multilínea o continuo): "el Título de\n[CARRERA]\na / al ciudadano:\n[TITULAR]"
+      new RegExp(`(?:t[ií1]tulo|grado|diploma)\\s+(?:de|be)\\s*[:#-]?\\s*(?:[^\\n]{2,80}\\n?){1,3}?\\s*(?:^|\\n|\\s)(?:a\\s+la\\s+ciudadana|al\\s+ciudadano|al\\s+bachiller|a\\s+la\\s+bachiller|a\\s+favor\\s+de|otorgado\\s+a|a\\s+la|al|a)\\s*[:;#-]?\\s*\\n*${borderPre}(${nameChars}{5,68}?)${borderPost}${delimLookahead}`, "gi"),
+      // Patrón 4 (Cumplimiento): "Por cuanto (el ciudadano/bachiller) [TITULAR] ha cumplido..."
+      new RegExp(`por\\s+cuanto\\s*[:;#-]?\\s*\\n*(?:(?:el|la|al)\\s+(?:ciudadan[oa]|bachiller)\\s*[:;#-]?\\s*\\n*)?${borderPre}(${nameChars}{5,68}?)${borderPost}${delimLookahead}`, "gi"),
       // Patrón 5 (Anclaje inverso antes de Cédula o datos biográficos)
-      /(?:^|\n|:\s*|que\s+)([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑa-záéíóúñ.\s]{4,60}?)\s*(?:,\s*(?:venezolan[oa]|natural\s+de\s+[^,\n]{2,40}|nacid[oa]\s+[^,\n]{2,40}|mayor\s+de\s+edad)\s*)*[,\s]+(?:titular\s+de\s+la\s+c[eé]dula|portador(?:a)?\s+de\s+la\s+c[eé]dula|c[eé]dula\s+de\s+identidad|c\.?\s*i\.?\s*(?:n[°ºo.]*)?\s*[vVeE\d])/gi,
+      new RegExp(`(?:^|\\n|:\\s*|que\\s+)([A-ZÁÉÍÓÚÑÜ]${nameChars}{4,64}?)\\s*(?:,\\s*(?:venezolan[oa]|natural\\s+de\\s+[^,\\n]{2,40}|nacid[oa]\\s+[^,\\n]{2,40}|mayor\\s+de\\s+edad)\\s*)*[,\\s]+(?:titular\\s+de\\s+la\\s+c[eé]dula|portador(?:a)?\\s+de\\s+la\\s+c[eé]dula|identificad[oa]\\s+con|c[eé]dula\\s+de\\s+identidad|c\\.?\\s*i\\.?\\s*(?:n[°ºo.]*|nro\\.?)?\\s*[:#-]?\\s*[vVeEpP\\d])`, "gi"),
       // Patrón 6 (Etiqueta explícita)
-      /(?:graduand[oa]|egresad[oa]|otorgado\s+a|nombre\s+y\s+apellido[s]?|nombre\s+completo|titular\s*[:#-])\s*[:#-]?\s*(?!de\s+la\s+c[eé]dula)([A-ZÁÉÍÓÚÑa-záéíóúñ.\s]{5,60}?)(?=\n|,|;|$)/gi,
+      new RegExp(`(?:graduand[oa]|egresad[oa]|otorgado\\s+a|conferido\\s+a|nombre\\s+y\\s+apellido[s]?|nombre\\s+completo|ciudadan[oa]\\s*[:#-]|bachiller\\s*[:#-]|titular\\s*[:#-])\\s*[:#-]?\\s*(?!de\\s+la\\s+c[eé]dula)(${nameChars}{5,64}?)(?=\\n|,|;|$)`, "gi"),
     ];
 
     for (const rx of titularPatterns) {
@@ -449,7 +535,7 @@ export const safeString = (v) => {
     // Patrón 7: Proximidad de línea inmediatamente anterior a Cédula / "natural de" / "ha cumplido"
     const rawLines = text.split("\n").map(l => l.trim()).filter(Boolean);
     if (!titular) {
-      const anchorRe = /(?:titular\s+de\s+la\s+c[eé]dula|portador(?:a)?\s+de\s+la\s+c[eé]dula|c[eé]dula\s+de\s+identidad|\b[vVeE][-\s]?\d{1,2}\.?\d{3}\.?\d{3}\b|\b[vVeE]\d{7,8}\b|natural\s+de\s+[a-záéíóúñ]|ha\s+cumplido\s+con\s+todos\s+los\s+requisitos|cumpli[oó]\s+con\s+todos\s+los\s+requisitos)/i;
+      const anchorRe = /(?:titular\s+de\s+la\s+c[eé]dula|portador(?:a)?\s+de\s+la\s+c[eé]dula|identificad[oa]\s+con|c[eé]dula\s+de\s+identidad|c\.?\s*i\.?\s*(?:n[°ºo.]*|nro\.?)?\s*[:#-]?\s*[vVeE\d]|\b[vVeE]\s*[-.]?\s*\d{1,2}[.,\s]?\d{3}[.,\s]?\d{3}\b|\b[vVeE]\s*[-.]?\s*\d{7,8}\b|natural\s+de\s+[a-záéíóúñ]|ha\s+cumplido\s+con\s+todos\s+los\s+requisitos|cumpli[oó]\s+con\s+todos\s+los\s+requisitos)/i;
       for (let i = 0; i < rawLines.length; i++) {
         if (anchorRe.test(rawLines[i])) {
           const prefixPart = rawLines[i].split(anchorRe)[0];
@@ -529,18 +615,56 @@ export const safeString = (v) => {
       }
     }
 
-    // 5. Cédula de Identidad (Únicamente la impresa en el documento; no mezclar con la sesión del usuario)
-    const mVen = text.match(/\b([VvEe][-\s]?\d{1,2}\.?\d{3}\.?\d{3})\b/);
-    const mVenPlain = text.match(/\b([VvEe]\d{7,8})\b/);
+    // 5. Cédula de Identidad (Únicamente la impresa en el documento; soporta 'V - 28.315.101', 'Cédula de Identidad N° 28.315.101', 'V20797183', '8-66-581')
+    const normalizeCedDigits = (s) => String(s || "").replace(/[Oo]/g, "0").replace(/[Il|]/g, "1");
+    const formatVenCed = (pref, rawNum, compact = false) => {
+      const d = normalizeCedDigits(rawNum).replace(/\D/g, "");
+      if (d.length < 5 || d.length > 9) return null;
+      const p = (pref || "V").toUpperCase();
+      const letter = ["V", "E", "P"].includes(p) ? p : "V";
+      if (compact) return `${letter}${d}`;
+      if (d.length === 8) return `${letter}-${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5)}`;
+      if (d.length === 7) return `${letter}-${d.slice(0, 1)}.${d.slice(1, 4)}.${d.slice(4)}`;
+      if (d.length === 6) return `${letter}-${d.slice(0, 3)}.${d.slice(3)}`;
+      return `${letter}-${d}`;
+    };
+
+    let cedula = null;
+    const mCompact = text.match(/\b([VvEe])(\d{6,9})\b/);
+    const mVenFlex = text.match(/\b([VvEe])\s*[-.:]?\s*([0-9OIl]{1,2}[.,\s][0-9OIl]{3}[.,\s][0-9OIl]{3}|[0-9OIl]{6,9})\b/);
     const mPanama = text.match(/\b(\d{1,2}-\d{2,4}-\d{3,5})\b/);
-    const mLbl = text.match(/\b(?:c[eé]dula|c\.?\s*i\.?|identidad|pasaporte)\b\s*(?:n[°ºo.]*)?\s*[:#-]?\s*([A-Za-z0-9.\-]+)/i);
-    let cedula = mVen
-      ? mVen[1].toUpperCase().replace(/\s+/g, "")
-      : mVenPlain
-        ? mVenPlain[1].toUpperCase()
-        : mPanama
-          ? mPanama[1]
-          : ((mLbl && /\d/.test(mLbl[1])) ? mLbl[1].toUpperCase().trim() : null);
+    const mLbl = text.match(/(?:c[eé]dula(?:\s+de\s+identidad)?|documento\s+de\s+identidad|c\.?\s*i\.?)\s*(?:personal\s*)?(?:de\s+identidad\s*)?(?:n[°ºo.]*|nro\.?|n[uú]mero|#)?\s*[:#\-.,]?\s*([VvEePp]?\s*[-.]?\s*[0-9OIl]{1,3}(?:[.,\s][0-9OIl]{3}){1,2}|[VvEePp]?\s*[-.]?\s*[0-9OIl]{6,9}|[A-Za-z]{1,3}[-\s]?\d{5,9}|\d{1,2}-\d{2,4}-\d{3,5})/i);
+    const mPass = text.match(/\bpasaporte\s*(?:n[°ºo.]*|nro\.?)?\s*[:#-]?\s*([A-Z0-9\-]{6,14})\b/i);
+    const mMarginalDots = text.match(/\b([1-9]\d?\.\d{3}\.\d{3})\b/);
+
+    if (mCompact) {
+      cedula = `${mCompact[1].toUpperCase()}${mCompact[2]}`;
+    } else if (mVenFlex) {
+      cedula = formatVenCed(mVenFlex[1], mVenFlex[2], false);
+    } else if (mPanama) {
+      cedula = mPanama[1];
+    } else if (mLbl && mLbl[1]) {
+      const rawVal = mLbl[1].trim();
+      if (/^\d{1,2}-\d{2,4}-\d{3,5}$/.test(rawVal)) {
+        cedula = rawVal;
+      } else {
+        const prefM = rawVal.match(/^([VvEePp])\s*[-.]?\s*(.+)$/);
+        if (prefM) {
+          cedula = formatVenCed(prefM[1], prefM[2], false);
+        } else {
+          const onlyD = normalizeCedDigits(rawVal).replace(/\D/g, "");
+          if (onlyD.length >= 6 && onlyD.length <= 9) {
+            cedula = formatVenCed("V", rawVal, false);
+          } else if (/\d/.test(rawVal)) {
+            cedula = rawVal.toUpperCase().replace(/\s+/g, "");
+          }
+        }
+      }
+    } else if (mPass && /\d/.test(mPass[1])) {
+      cedula = mPass[1].toUpperCase();
+    } else if (mMarginalDots) {
+      cedula = `V-${mMarginalDots[1]}`;
+    }
 
     // 6. Fecha de Expedición / Grado (priorizando fecha de emisión sobre fecha de nacimiento)
     let fecha = null;
@@ -1349,6 +1473,8 @@ export const safeString = (v) => {
     const [isOptimizing, setIsOptimizing] = useState(false);
     const [forensicReport, setForensicReport] = useState(null);
     const [ocrProgressText, setOcrProgressText] = useState("");
+    const [uploadedFileHash, setUploadedFileHash] = useState("");
+    const [optimizedFileHash, setOptimizedFileHash] = useState("");
     const fileInputRef = useRef(null);
 
     const analyzeDocumentForensics = useCallback((dataUrl, isPdf = false) => {
@@ -1549,6 +1675,18 @@ Devuelve ÚNICAMENTE un objeto JSON puro con:
       setError(null);
       setResult(null);
       setGtuRegistered(null);
+      setUploadedFileHash("");
+      setOptimizedFileHash("");
+
+      // Calcular SHA-256 binario real del archivo original para que Drag & Drop en BlockchainVerifier coincida al 100%
+      try {
+        if (typeof crypto !== "undefined" && crypto.subtle && typeof file.arrayBuffer === "function") {
+          const rawBuf = await file.arrayBuffer();
+          const digest = await crypto.subtle.digest("SHA-256", rawBuf);
+          const hex = "0x" + Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+          setUploadedFileHash(hex);
+        }
+      } catch (_) {}
 
       // 1. Mostrar vista previa INMEDIATA al usuario (<20ms) para respuesta visual instantánea
       const reader = new FileReader();
@@ -1579,6 +1717,14 @@ Devuelve ÚNICAMENTE un objeto JSON puro con:
           });
           setImagePreview(opt.dataUrl);
           setImageBase64(opt.base64);
+          if (opt.blob && typeof crypto !== "undefined" && crypto.subtle && typeof opt.blob.arrayBuffer === "function") {
+            try {
+              const optBuf = await opt.blob.arrayBuffer();
+              const optDigest = await crypto.subtle.digest("SHA-256", optBuf);
+              const optHex = "0x" + Array.from(new Uint8Array(optDigest)).map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+              setOptimizedFileHash(optHex);
+            } catch (_) {}
+          }
         }
       } catch (optErr) {
         console.warn("Optimización opcional omitida, usando documento estándar:", optErr);
@@ -1713,7 +1859,7 @@ Devuelve ÚNICAMENTE un objeto JSON puro con:
     });
   };
 
-  const runBrowserTesseract = async (imageSource, passLabel = "OCR") => {
+  const runBrowserTesseract = async (imageSource, passLabel = "OCR", psmMode = null) => {
     const { createWorker } = await import('tesseract.js');
     const worker = await createWorker('spa', 1, {
       logger: (m) => {
@@ -1728,6 +1874,9 @@ Devuelve ÚNICAMENTE un objeto JSON puro con:
       }
     });
     try {
+      if (psmMode) {
+        await worker.setParameters({ tessedit_pageseg_mode: String(psmMode) });
+      }
       const ret = await worker.recognize(imageSource);
       return (ret?.data?.text || "").trim();
     } finally {
@@ -1850,16 +1999,27 @@ Devuelve ÚNICAMENTE un objeto JSON puro con:
             // Para Imágenes (JPG/PNG/WEBP): OCR real en el navegador con Tesseract.js WASM (sin API key)
             try {
               const processedImage = await preprocessImageCanvas(imagePreview);
-              recognizedText = await runBrowserTesseract(processedImage, "Pase 1 (Alto Contraste)");
+              recognizedText = await runBrowserTesseract(processedImage, "Pase 1 (Nitidez Adaptativa)");
 
-              // Si faltan campos clave o el nombre del graduando no fue detectado tras la binarización, hacer Pase 2 sobre la imagen original
-              const prelimFields = parseDegreeAcademic(recognizedText);
-              const prelimHits = ["institucion", "nombre_completo", "carrera", "fecha"].filter(k => prelimFields[k]?.value).length;
+              // Verificar si faltan nombre_completo, cédula o campos principales; ejecutar recorte ROI central focalizado (PSM 6)
+              let prelimFields = parseDegreeAcademic(recognizedText);
+              let prelimHits = ["institucion", "nombre_completo", "carrera", "fecha"].filter(k => prelimFields[k]?.value).length;
+              if (!prelimFields.nombre_completo?.value || !prelimFields.cedula?.value) {
+                const roiCanvasImg = await cropCentralBodyCanvas(imagePreview);
+                const roiText = await runBrowserTesseract(roiCanvasImg, "Pase 2 (Enfoque Graduando y Cédula)", "6");
+                if (roiText) {
+                  recognizedText = `${recognizedText}\n${roiText}`.trim();
+                  prelimFields = parseDegreeAcademic(recognizedText);
+                  prelimHits = ["institucion", "nombre_completo", "carrera", "fecha"].filter(k => prelimFields[k]?.value).length;
+                }
+              }
+
+              // Si aún faltan campos clave tras el ROI, pase adicional sobre escala original sin filtros
               if (prelimHits < 3 || !prelimFields.nombre_completo?.value) {
-                const secondPassSource = targetB64 ? `data:image/jpeg;base64,${targetB64}` : imagePreview;
-                const secondPassText = await runBrowserTesseract(secondPassSource, "Pase 2 (Escala Original)");
-                if (secondPassText) {
-                  recognizedText = `${recognizedText}\n${secondPassText}`.trim();
+                const thirdPassSource = targetB64 ? `data:image/jpeg;base64,${targetB64}` : imagePreview;
+                const thirdPassText = await runBrowserTesseract(thirdPassSource, "Pase 3 (Escala Original)");
+                if (thirdPassText) {
+                  recognizedText = `${recognizedText}\n${thirdPassText}`.trim();
                 }
               }
             } catch (tessErr) {
@@ -2050,6 +2210,8 @@ Devuelve ÚNICAMENTE un objeto JSON puro con:
 
         const newRecord = {
           hash: docHash,
+          fileHash: uploadedFileHash || '',
+          optFileHash: optimizedFileHash || '',
           ownerName: ownerName,
           cedula: cedula,
           accountCedula: user?.cedula || '',
@@ -2061,7 +2223,7 @@ Devuelve ÚNICAMENTE un objeto JSON puro con:
           fileUrl: storedDocUrl,
           storageMedium: storageMedium,
           solicitudCode: solicitudCode,
-          txHash: "0xPENDIENTE_COTEJO",
+          txHash: "PENDIENTE_ANCLAJE_ONCHAIN",
           status: "PENDIENTE_COTEJO_MPPEU",
           mppeuVerified: false,
           mppreVerified: false,
@@ -2094,7 +2256,9 @@ Devuelve ÚNICAMENTE un objeto JSON puro con:
           const localHist = JSON.parse(localStorage.getItem('usm_pub_history') || '[]');
           localHist.unshift({
             hash: docHash,
-            txHash: '0xPENDIENTE_COTEJO',
+            fileHash: uploadedFileHash || '',
+            optFileHash: optimizedFileHash || '',
+            txHash: 'PENDIENTE_ANCLAJE_ONCHAIN',
             solicitudCode: solicitudCode,
             nombre: ownerName,
             ownerName: ownerName,
@@ -2140,6 +2304,8 @@ Devuelve ÚNICAMENTE un objeto JSON puro con:
         try {
           const res = await blockchainAPI.register({
             hash: docHash,
+            fileHash: uploadedFileHash || '',
+            optFileHash: optimizedFileHash || '',
             ownerName: ownerName,
             cedula: cedula,
             accountCedula: user?.cedula || '',
@@ -2158,15 +2324,16 @@ Devuelve ÚNICAMENTE un objeto JSON puro con:
           if (res && res.solicitudCode) {
             newRecord.solicitudCode = res.solicitudCode;
             if (res.txHash) newRecord.txHash = res.txHash;
+            if (res.verificationProof) newRecord.verificationProof = res.verificationProof;
 
             // Actualizar el registro local con el código final confirmado por el backend
             try {
               const curBc = JSON.parse(localStorage.getItem('usm_blockchain_records') || '[]');
-              const nextBc = curBc.map(r => r.hash === docHash ? { ...r, solicitudCode: newRecord.solicitudCode, txHash: newRecord.txHash } : r);
+              const nextBc = curBc.map(r => r.hash === docHash ? { ...r, solicitudCode: newRecord.solicitudCode, txHash: newRecord.txHash, verificationProof: newRecord.verificationProof } : r);
               localStorage.setItem('usm_blockchain_records', JSON.stringify(nextBc));
 
               const curPub = JSON.parse(localStorage.getItem('usm_pub_history') || '[]');
-              const nextPub = curPub.map(r => (r.hash || r.blockchainHash) === docHash ? { ...r, solicitudCode: newRecord.solicitudCode, txHash: newRecord.txHash } : r);
+              const nextPub = curPub.map(r => (r.hash || r.blockchainHash) === docHash ? { ...r, solicitudCode: newRecord.solicitudCode, txHash: newRecord.txHash, verificationProof: newRecord.verificationProof } : r);
               localStorage.setItem('usm_pub_history', JSON.stringify(nextPub));
 
               if (typeof window !== 'undefined') {

@@ -522,7 +522,7 @@ const HistoryPanel = ({ user, onVerifyHash }) => {
           const isMppre = Boolean(current.mppreVerified || incoming.mppreVerified || chosenStatus.includes('APOSTILLADO'));
           const chosenTx = (incoming.tx_hash && !incoming.tx_hash.includes('PENDIENTE'))
             ? incoming.tx_hash
-            : ((current.tx_hash && !current.tx_hash.includes('PENDIENTE')) ? current.tx_hash : (incoming.tx_hash || current.tx_hash || '0xPENDIENTE_COTEJO'));
+            : ((current.tx_hash && !current.tx_hash.includes('PENDIENTE')) ? current.tx_hash : (incoming.tx_hash || current.tx_hash || 'PENDIENTE_ANCLAJE_ONCHAIN'));
 
           mergedMap.set(key, {
             ...current,

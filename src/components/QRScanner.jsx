@@ -46,21 +46,65 @@ const QRScanner = ({ embedded = false, onHashDetected = null }) => {
     };
   }, []);
 
-  const verifyDocument = async (hash) => {
+  const formatScanTimestamp = (ts) => {
+    if (!ts) return 'Fecha verificada';
+    const d = typeof ts === 'number' && ts < 10000000000 ? new Date(ts * 1000) : new Date(ts);
+    return Number.isNaN(d.getTime()) ? String(ts) : d.toLocaleString('es-VE');
+  };
+
+  const verifyDocument = async (rawScanned) => {
     setLoading(true);
     setError(null);
     try {
-      // Limpiar el hash si viene como URL
-      let cleanHash = hash;
-      if (hash.includes('hash=')) {
-        cleanHash = hash.split('hash=')[1].split('&')[0];
+      let cleanHash = String(rawScanned || '').trim();
+      let proofParam = '';
+      if (cleanHash.includes('hash=')) {
+        try {
+          const qPart = cleanHash.includes('?') ? cleanHash.split('?')[1] : cleanHash;
+          const sp = new URLSearchParams(qPart);
+          if (sp.get('hash')) cleanHash = sp.get('hash').trim();
+          if (sp.get('v')) proofParam = sp.get('v').trim();
+        } catch (_) {
+          cleanHash = cleanHash.split('hash=')[1].split('&')[0];
+        }
       }
 
-      const res = await blockchainAPI.verify(cleanHash.trim().toUpperCase());
-      if (res.exists) {
-        setVerificationData(res);
+      let foundData = null;
+      try {
+        const res = await blockchainAPI.verify(cleanHash, proofParam);
+        if (res && res.exists) {
+          foundData = res;
+        }
+      } catch (_) {}
+
+      if (!foundData) {
+        try {
+          const bc = JSON.parse(localStorage.getItem('usm_blockchain_records') || '[]');
+          const pub = JSON.parse(localStorage.getItem('usm_pub_history') || '[]');
+          const norm = cleanHash.replace(/^0x/i, '').toUpperCase();
+          const matchFn = (r) => r && [
+            r.hash, r.blockchainHash, r.pubHash, r.fileHash, r.optFileHash, r.solicitudCode, r.pubCode, r.apostilleNumber
+          ].some(v => v && String(v).trim().replace(/^0x/i, '').toUpperCase() === norm);
+          const localMatch = bc.find(matchFn) || pub.find(matchFn);
+          if (localMatch) {
+            foundData = {
+              exists: true,
+              ownerName: localMatch.ownerName || localMatch.owner_name || localMatch.nombre || 'Titular Registrado',
+              cedula: localMatch.cedula || 'N/A',
+              documentType: localMatch.documentType || localMatch.tramite || 'Título Universitario USM',
+              timestamp: localMatch.createdAt || localMatch.timestamp || Date.now(),
+              status: localMatch.status || 'VALIDADO E INMUTABLE',
+              isRevoked: Boolean(localMatch.isRevoked || (localMatch.status || '').includes('Rechazado') || (localMatch.status || '').includes('Revocado')),
+              rejectionReason: localMatch.rejectionReason
+            };
+          }
+        } catch (_) {}
+      }
+
+      if (foundData) {
+        setVerificationData(foundData);
       } else {
-        setError("Documento no encontrado en la Blockchain.");
+        setError("Documento no encontrado en la Blockchain ni en el registro institucional.");
       }
     } catch (err) {
       console.error(err);
@@ -129,7 +173,7 @@ const QRScanner = ({ embedded = false, onHashDetected = null }) => {
                     
                     <p style={{ margin: '0 0 0.25rem 0', fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>FECHA DE REGISTRO:</p>
                     <p style={{ margin: '0 0 1rem 0', fontWeight: 600, color: 'var(--color-ink-black)' }}>
-                      {new Date(verificationData.timestamp * 1000).toLocaleString()}
+                      {formatScanTimestamp(verificationData.timestamp)}
                     </p>
                     
                     <p style={{ margin: '0 0 0.25rem 0', fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>HASH (SHA-256):</p>

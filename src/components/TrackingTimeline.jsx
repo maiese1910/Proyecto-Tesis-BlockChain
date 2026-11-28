@@ -352,67 +352,6 @@ const TrackingTimeline = ({ user, onNavigate, onVerifyHash }) => {
     }
   };
 
-  // Imprimir Hoja de Ruta / Comprobante de Seguimiento de las 4 Estaciones
-  const handlePrintRoadmap = () => {
-    if (!latestRecord) return;
-    const win = window.open('', '_blank', 'width=850,height=750');
-    if (!win) return;
-    const esc = (v) => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    const html = `
-      <!DOCTYPE html>
-      <html lang="es">
-      <head>
-        <meta charset="UTF-8" />
-        <title>Hoja de Ruta de Trámite — ${esc(latestRecord.solicitudCode || 'USM')}</title>
-        <style>
-          body { font-family: 'Georgia', serif; color: #121212; padding: 36px; max-width: 760px; margin: 0 auto; }
-          .header { border-bottom: 2px solid #121212; padding-bottom: 14px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-start; }
-          .title { font-size: 20px; font-weight: bold; margin: 0 0 4px 0; }
-          .subtitle { font-family: Arial, sans-serif; font-size: 12px; color: #555; margin: 0; }
-          .box { background: #f8f8f7; border: 1px solid #d4d4d8; border-radius: 8px; padding: 14px 18px; margin-bottom: 18px; font-family: Arial, sans-serif; font-size: 13px; }
-          .row { display: flex; justify-content: space-between; margin-bottom: 6px; }
-          .step { border-left: 3px solid #121212; padding: 8px 0 8px 14px; margin-bottom: 12px; font-family: Arial, sans-serif; }
-          .step h4 { margin: 0 0 4px 0; font-size: 14px; }
-          .step p { margin: 0; font-size: 12px; color: #444; }
-          .hash { font-family: monospace; font-size: 11px; word-break: break-all; background: #eee; padding: 6px 8px; border-radius: 4px; margin-top: 8px; }
-          .footer { margin-top: 28px; border-top: 1px solid #ccc; padding-top: 10px; font-family: Arial, sans-serif; font-size: 11px; color: #666; text-align: center; }
-        </style>
-      </head>
-      <body>
-        <div class="header">
-          <div>
-            <p class="title">UNIVERSIDAD SANTA MARÍA</p>
-            <p class="subtitle">Hoja de Ruta y Trazabilidad Criptográfica de Trámite Universitario</p>
-          </div>
-          <div style="text-align:right; font-family:Arial,sans-serif; font-size:12px;">
-            <strong>Código: ${esc(latestRecord.solicitudCode || 'GTU-2026-USM')}</strong><br/>
-            Fecha: ${new Date().toLocaleDateString('es-VE')}
-          </div>
-        </div>
-        <div class="box">
-          <div class="row"><span><strong>Titular:</strong> ${esc(latestRecord.ownerName || user?.nombre || 'Graduando USM')}</span><span><strong>Cédula:</strong> ${esc(latestRecord.cedula || user?.cedula || 'N/A')}</span></div>
-          <div class="row"><span><strong>Documento:</strong> ${esc(latestRecord.documentType || 'Título Universitario')}</span><span><strong>Estatus Actual:</strong> ${esc(latestRecord.status || 'EN PROCESO')}</span></div>
-          ${(latestRecord.sede_taquilla || latestRecord.sedeTaquilla) ? `<div class="row"><span><strong>Taquilla Asignada:</strong> ${esc(latestRecord.sede_taquilla || latestRecord.sedeTaquilla)}</span><span><strong>Ubicación:</strong> ${esc(latestRecord.estado || 'Distrito Capital')}</span></div>` : ''}
-          <div class="hash"><strong>Hash SHA-256 Canónico:</strong> ${esc(latestRecord.hash || 'N/A')}<br/><strong>Tx Ethereum Sepolia:</strong> ${esc(latestRecord.txHash || 'Pendiente de Anclaje')}</div>
-        </div>
-        <h3 style="font-family:Arial,sans-serif; font-size:14px; text-transform:uppercase; letter-spacing:0.05em;">Estaciones de Validación Interinstitucional</h3>
-        ${steps.map((s) => `
-          <div class="step">
-            <h4>${esc(s.title)} — [${s.status === 'completed' ? 'COMPLETADO ✓' : s.status === 'current' ? 'EN CURSO ⏳' : 'PENDIENTE'}]</h4>
-            <p>${esc(s.desc)}</p>
-          </div>
-        `).join('')}
-        <div class="footer">
-          Documento de control emitido por la Plataforma Descentralizada de Validación y Apostilla USM — Red Ethereum Sepolia.
-        </div>
-        <script>window.onload = () => { window.print(); };</script>
-      </body>
-      </html>
-    `;
-    win.document.write(html);
-    win.document.close();
-  };
-
   if (loading) {
     return (
       <div className="glass-panel" style={{ padding: '2rem', textAlign: 'center' }}>
@@ -520,6 +459,68 @@ const TrackingTimeline = ({ user, onNavigate, onVerifyHash }) => {
       icon: isMppreDone ? <CheckCircle size={17} /> : isPendingMppre ? <Clock size={17} /> : <Globe size={17} />
     }
   ];
+
+  // Imprimir Hoja de Ruta / Comprobante de Seguimiento de las 4 Estaciones
+  const handlePrintRoadmap = () => {
+    if (!latestRecord) return;
+    const win = window.open('', '_blank', 'width=850,height=750');
+    if (!win) return;
+    const esc = (v) => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const hasRealTx = latestRecord.txHash && !String(latestRecord.txHash).toUpperCase().includes('PENDIENTE');
+    const html = `
+      <!DOCTYPE html>
+      <html lang="es">
+      <head>
+        <meta charset="UTF-8" />
+        <title>Hoja de Ruta de Trámite — ${esc(latestRecord.solicitudCode || 'USM')}</title>
+        <style>
+          body { font-family: 'Georgia', serif; color: #121212; padding: 36px; max-width: 760px; margin: 0 auto; }
+          .header { border-bottom: 2px solid #121212; padding-bottom: 14px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-start; }
+          .title { font-size: 20px; font-weight: bold; margin: 0 0 4px 0; }
+          .subtitle { font-family: Arial, sans-serif; font-size: 12px; color: #555; margin: 0; }
+          .box { background: #f8f8f7; border: 1px solid #d4d4d8; border-radius: 8px; padding: 14px 18px; margin-bottom: 18px; font-family: Arial, sans-serif; font-size: 13px; }
+          .row { display: flex; justify-content: space-between; margin-bottom: 6px; }
+          .step { border-left: 3px solid #121212; padding: 8px 0 8px 14px; margin-bottom: 12px; font-family: Arial, sans-serif; }
+          .step h4 { margin: 0 0 4px 0; font-size: 14px; }
+          .step p { margin: 0; font-size: 12px; color: #444; }
+          .hash { font-family: monospace; font-size: 11px; word-break: break-all; background: #eee; padding: 6px 8px; border-radius: 4px; margin-top: 8px; }
+          .footer { margin-top: 28px; border-top: 1px solid #ccc; padding-top: 10px; font-family: Arial, sans-serif; font-size: 11px; color: #666; text-align: center; }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <div>
+            <p class="title">UNIVERSIDAD SANTA MARÍA</p>
+            <p class="subtitle">Hoja de Ruta y Trazabilidad Criptográfica de Trámite Universitario</p>
+          </div>
+          <div style="text-align:right; font-family:Arial,sans-serif; font-size:12px;">
+            <strong>Código: ${esc(latestRecord.solicitudCode || 'GTU-2026-USM')}</strong><br/>
+            Fecha: ${new Date().toLocaleDateString('es-VE')}
+          </div>
+        </div>
+        <div class="box">
+          <div class="row"><span><strong>Titular:</strong> ${esc(latestRecord.ownerName || user?.nombre || 'Graduando USM')}</span><span><strong>Cédula:</strong> ${esc(latestRecord.cedula || user?.cedula || 'N/A')}</span></div>
+          <div class="row"><span><strong>Documento:</strong> ${esc(latestRecord.documentType || 'Título Universitario')}</span><span><strong>Estatus Actual:</strong> ${esc(latestRecord.status || 'EN PROCESO')}</span></div>
+          ${(latestRecord.sede_taquilla || latestRecord.sedeTaquilla) ? `<div class="row"><span><strong>Taquilla Asignada:</strong> ${esc(latestRecord.sede_taquilla || latestRecord.sedeTaquilla)}</span><span><strong>Ubicación:</strong> ${esc(latestRecord.estado || 'Distrito Capital')}</span></div>` : ''}
+          <div class="hash"><strong>Hash SHA-256 Canónico:</strong> ${esc(latestRecord.hash || 'N/A')}<br/><strong>Tx Ethereum Sepolia:</strong> ${esc(hasRealTx ? latestRecord.txHash : 'Pendiente de Anclaje On-Chain')}</div>
+        </div>
+        <h3 style="font-family:Arial,sans-serif; font-size:14px; text-transform:uppercase; letter-spacing:0.05em;">Estaciones de Validación Interinstitucional</h3>
+        ${steps.map((s) => `
+          <div class="step">
+            <h4>${esc(s.title)} — [${s.status === 'completed' ? 'COMPLETADO ✓' : s.status === 'current' ? 'EN CURSO ⏳' : 'PENDIENTE'}]</h4>
+            <p>${esc(s.desc)}</p>
+          </div>
+        `).join('')}
+        <div class="footer">
+          Documento de control emitido por la Plataforma Descentralizada de Validación y Apostilla USM — Red Ethereum Sepolia.
+        </div>
+        <script>window.onload = () => { window.print(); };</script>
+      </body>
+      </html>
+    `;
+    win.document.write(html);
+    win.document.close();
+  };
 
   return (
     <div className="glass-panel">

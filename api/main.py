@@ -722,7 +722,7 @@ CANONICAL_DEMO_RECORDS = [
         "owner_name": "ALEJANDRO JOSÉ HERNÁNDEZ PEÑA",
         "cedula": "V-29.456.789",
         "document_type": "Título de Ingeniero Industrial — USM",
-        "tx_hash": "0xPENDIENTE",
+        "tx_hash": "PENDIENTE_ANCLAJE_ONCHAIN",
         "status": "PENDIENTE_COTEJO_MPPEU",
         "created_at": "2026-10-26T16:00:00Z",
         "verified_by": None,
@@ -973,9 +973,124 @@ def increment_stat(key: str, amount: float = 1, log_entry: str = None):
             _audit_log_memory.pop()
 
 
+BASELINE_AVALANCHE_DOC = (
+    "INSTITUCIÓN: Universidad Santa María (USM)\n"
+    "TITULAR: Mauro Daniel Maiese Ferreira\n"
+    "CÉDULA: V-28.315.101\n"
+    "TÍTULO: Ingeniero de Sistemas\n"
+    "PROMEDIO PONDERADO: 16.50 / 20.00\n"
+    "LIBRO: Grados 2026 | TOMO: XVIII | FOLIO: 142"
+)
+BASELINE_AVALANCHE_HASH = hashlib.sha256(BASELINE_AVALANCHE_DOC.encode("utf-8")).hexdigest().upper()
+
+
+def _create_verification_proof(r: dict) -> str:
+    """Genera un comprobante compacto firmado con HMAC-SHA256 para verificación QR cross-device sin estado."""
+    try:
+        import hmac
+        h_val = (r.get("hash") or "").strip()
+        if not h_val:
+            return ""
+        payload_obj = {
+            "h": h_val,
+            "n": r.get("owner_name") or r.get("ownerName") or "Graduando USM",
+            "c": r.get("cedula") or "N/A",
+            "d": r.get("document_type") or r.get("documentType") or "Título Universitario USM",
+            "s": r.get("status") or "PENDIENTE_COTEJO_MPPEU",
+            "sc": r.get("solicitud_code") or r.get("solicitudCode") or "",
+            "ap": r.get("apostille_number") or r.get("apostilleNumber") or "",
+            "ts": r.get("created_at") or r.get("timestamp") or ""
+        }
+        raw_json = json.dumps(payload_obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        b64_payload = base64.urlsafe_b64encode(raw_json).decode("ascii").rstrip("=")
+        sig = hmac.new(JWT_SECRET.encode("utf-8"), b64_payload.encode("ascii"), hashlib.sha256).hexdigest()[:24]
+        return f"{b64_payload}.{sig}"
+    except Exception:
+        return ""
+
+
+def _verify_signed_proof(proof_token: str, target_hash: str = "") -> Optional[dict]:
+    """Valida la firma HMAC-SHA256 de un parámetro ?v= y retorna el registro autenticado si coincide."""
+    if not proof_token or "." not in proof_token:
+        return None
+    try:
+        import hmac
+        b64_payload, sig_given = proof_token.rsplit(".", 1)
+        expected_sig = hmac.new(JWT_SECRET.encode("utf-8"), b64_payload.encode("ascii"), hashlib.sha256).hexdigest()[:24]
+        if not hmac.compare_digest(sig_given.lower(), expected_sig.lower()):
+            return None
+        pad = "=" * ((4 - len(b64_payload) % 4) % 4)
+        decoded = json.loads(base64.urlsafe_b64decode(b64_payload + pad).decode("utf-8"))
+        if target_hash:
+            h_clean = target_hash.strip().lower().removeprefix("0x")
+            p_clean = str(decoded.get("h") or "").strip().lower().removeprefix("0x")
+            sc_clean = str(decoded.get("sc") or "").strip().lower()
+            if h_clean not in (p_clean, sc_clean):
+                return None
+        return decoded
+    except Exception:
+        return None
+
+
+def _safe_supabase_upsert_record(new_rec: dict) -> bool:
+    """
+    Persiste un expediente en Supabase con degradación progresiva de 3 niveles:
+    1. Esquema extendido completo (~30 columnas).
+    2. Esquema intermedio (16 columnas).
+    3. Esquema mínimo garantizado de migración inicial (7 columnas: hash, owner_name, cedula, document_type, tx_hash, status, created_at).
+    """
+    if not supabase:
+        return False
+    tiers = [
+        None,
+        {
+            "hash", "owner_name", "cedula", "document_type", "document_url",
+            "solicitud_code", "tomo", "folio", "libro", "tx_hash", "status",
+            "mppeu_verified", "mppre_verified", "apostille_number",
+            "rejection_reason", "created_at"
+        },
+        {
+            "hash", "owner_name", "cedula", "document_type", "tx_hash", "status", "created_at"
+        }
+    ]
+    for idx, allowed_keys in enumerate(tiers):
+        try:
+            payload = dict(new_rec) if allowed_keys is None else {k: v for k, v in new_rec.items() if k in allowed_keys}
+            supabase.table("records").upsert(payload).execute()
+            return True
+        except Exception as e:
+            if idx == len(tiers) - 1:
+                logger.warning(f"No se pudo guardar en Supabase ni con esquema mínimo de 7 columnas: {e}")
+            else:
+                logger.debug(f"Upsert nivel {idx + 1} omitido ({e}), probando nivel {idx + 2}...")
+    return False
+
+
+def _safe_supabase_update_record(doc_hash: str, upd_dict: dict) -> bool:
+    """Actualiza un expediente en Supabase con fallback automático a las columnas del esquema base."""
+    if not supabase or not doc_hash:
+        return False
+    clean_h = doc_hash.strip().lower().removeprefix("0x")
+    targets = list(dict.fromkeys([doc_hash.strip(), f"0x{clean_h}", f"0x{clean_h.upper()}", clean_h, clean_h.upper()]))
+    minimal_keys = {"owner_name", "cedula", "document_type", "tx_hash", "status"}
+    for payload in (upd_dict, {k: v for k, v in upd_dict.items() if k in minimal_keys}):
+        if not payload:
+            continue
+        try:
+            supabase.table("records").update(payload).in_("hash", targets).execute()
+            return True
+        except Exception:
+            continue
+    return False
+
+
 def map_record(r):
+    proof = _create_verification_proof(r)
     return {
         "hash": r.get("hash"),
+        "fileHash": r.get("file_hash") or r.get("fileHash") or (r.get("form_data") or {}).get("_file_hash", "") if isinstance(r.get("form_data"), dict) else (r.get("file_hash") or r.get("fileHash") or ""),
+        "optFileHash": r.get("opt_file_hash") or r.get("optFileHash") or (r.get("form_data") or {}).get("_opt_file_hash", "") if isinstance(r.get("form_data"), dict) else (r.get("opt_file_hash") or r.get("optFileHash") or ""),
+        "verificationProof": proof,
         "ownerName": r.get("owner_name") or r.get("ownerName"),
         "owner_name": r.get("owner_name") or r.get("ownerName"),
         "cedula": r.get("cedula"),
@@ -2263,12 +2378,44 @@ def get_profile(cedula: str):
     return jsonify({"detail": "Perfil no encontrado"}), 404
 
 
+def _record_matches_query(r: dict, raw_hash: str, clean_lower: str, hash_variations: list) -> bool:
+    """Comprueba si un registro coincide por hash canónico, pubHash, fileHash, optFileHash, solicitudCode, pubCode o apostilleNumber."""
+    if not r or not isinstance(r, dict):
+        return False
+    candidates = [
+        r.get("hash"),
+        r.get("pub_hash") or r.get("pubHash"),
+        r.get("file_hash") or r.get("fileHash"),
+        r.get("opt_file_hash") or r.get("optFileHash"),
+        r.get("solicitud_code") or r.get("solicitudCode"),
+        r.get("pub_code") or r.get("pubCode") or r.get("stablePubCode"),
+        r.get("apostille_number") or r.get("apostilleNumber"),
+    ]
+    fd = r.get("form_data") or r.get("formData")
+    if isinstance(fd, dict):
+        candidates.extend([fd.get("_file_hash"), fd.get("_opt_file_hash"), fd.get("_pub_hash"), fd.get("pubCode")])
+    if is_plausible_tx_hash(r.get("tx_hash") or r.get("txHash")):
+        candidates.append(r.get("tx_hash") or r.get("txHash"))
+
+    raw_upper = raw_hash.strip().upper()
+    for c in candidates:
+        if not c:
+            continue
+        cs = str(c).strip()
+        if cs in hash_variations or cs.upper() == raw_upper or _normalize_hex(cs) == clean_lower:
+            return True
+    return False
+
+
 # ─── Blockchain & Certificación Transfronteriza ──────────────────────────────
 @app.route("/blockchain/verify/<doc_hash>", methods=["GET"])
 @app.route("/api/blockchain/verify/<doc_hash>", methods=["GET"])
 def verify_blockchain_document(doc_hash: str):
+    _load_records_cache()
     raw_hash = doc_hash.strip()
     clean_hash = raw_hash[2:] if raw_hash.lower().startswith('0x') else raw_hash
+    clean_lower = clean_hash.lower()
+    proof_arg = (request.args.get("v") or "").strip()
 
     hash_variations = list(set([
         raw_hash, raw_hash.upper(), raw_hash.lower(),
@@ -2294,11 +2441,12 @@ def verify_blockchain_document(doc_hash: str):
                         except Exception:
                             pass
                     if not tx_hash:
-                        mem_rec = next((r for r in _records_memory if _normalize_hex(r.get("hash")) == clean_hash.lower()), None)
+                        mem_rec = next((r for r in _records_memory if _record_matches_query(r, raw_hash, clean_lower, hash_variations)), None)
                         if mem_rec and is_plausible_tx_hash(mem_rec.get("tx_hash"), raw_hash):
                             tx_hash = mem_rec.get("tx_hash")
                     return jsonify({
                         "exists": True,
+                        "canonicalHash": f"0x{clean_hash.upper()}",
                         "isOnChainSmartContract": True,
                         "isRevoked": bool(on_chain.get("isRevoked")),
                         "status": "REVOCADO / ANULADO" if on_chain.get("isRevoked") else "VALIDADO E INMUTABLE (SEPOLIA ON-CHAIN)",
@@ -2312,56 +2460,68 @@ def verify_blockchain_document(doc_hash: str):
             except Exception:
                 pass
 
+    # 2. Búsqueda en Supabase PostgreSQL (directa por hash + escaneo de metadatos recientes para pubHash/fileHash/solicitudCode)
     if supabase:
         try:
+            record = None
             res = supabase.table("records").select("*").in_("hash", hash_variations).execute()
             if res.data and len(res.data) > 0:
                 record = res.data[0]
+            else:
+                recent_res = supabase.table("records").select("*").order("created_at", desc=True).limit(100).execute()
+                if recent_res.data:
+                    record = next((row for row in recent_res.data if _record_matches_query(row, raw_hash, clean_lower, hash_variations)), None)
+
+            if record:
+                # Enriquecer con campos en memoria si existen (p. ej. cuando Supabase solo tiene las 7 columnas base)
+                mem_match = next((m for m in _records_memory if _normalize_hex(m.get("hash")) == _normalize_hex(record.get("hash"))), {})
+                merged_rec = {**mem_match, **{k: v for k, v in record.items() if v is not None}}
                 try:
-                    dt = datetime.datetime.fromisoformat(record.get("created_at").replace('Z', '+00:00'))
+                    dt = datetime.datetime.fromisoformat(str(merged_rec.get("created_at") or "").replace('Z', '+00:00'))
                     timestamp = int(dt.timestamp())
                 except Exception:
                     timestamp = int(datetime.datetime.now().timestamp())
 
-                is_rev = record.get("is_revoked", False) or "Rechazado" in str(record.get("status", "")) or "Revocado" in str(record.get("status", ""))
-                safe_tx = _sanitize_tx_hash(record.get("tx_hash"), raw_hash)
+                is_rev = merged_rec.get("is_revoked", False) or "Rechazado" in str(merged_rec.get("status", "")) or "Revocado" in str(merged_rec.get("status", ""))
+                safe_tx = _sanitize_tx_hash(merged_rec.get("tx_hash"), merged_rec.get("hash") or raw_hash)
                 return jsonify({
                     "exists": True,
-                    "isOnChainSmartContract": False,
+                    "canonicalHash": merged_rec.get("hash") or raw_hash,
+                    "verificationProof": _create_verification_proof(merged_rec),
+                    "isOnChainSmartContract": is_plausible_tx_hash(safe_tx, merged_rec.get("hash") or raw_hash),
                     "isRevoked": is_rev,
-                    "status": record.get("status", "VALIDADO E INMUTABLE"),
-                    "rejectionReason": record.get("rejection_reason"),
-                    "verifiedBy": record.get("verified_by"),
-                    "ownerName": record.get("owner_name", "Desconocido"),
-                    "cedula": record.get("cedula", "N/A"),
-                    "documentType": record.get("document_type", "Documento PUB"),
+                    "status": merged_rec.get("status", "VALIDADO E INMUTABLE"),
+                    "rejectionReason": merged_rec.get("rejection_reason"),
+                    "verifiedBy": merged_rec.get("verified_by"),
+                    "ownerName": merged_rec.get("owner_name", "Desconocido"),
+                    "cedula": merged_rec.get("cedula", "N/A"),
+                    "documentType": merged_rec.get("document_type", "Documento PUB"),
                     "timestamp": timestamp,
                     "contractAddress": contract_addr,
                     "txHash": safe_tx,
-                    "solicitudCode": record.get("solicitud_code"),
-                    "mppeuVerified": record.get("mppeu_verified", False),
-                    "mppreVerified": record.get("mppre_verified", False),
-                    "apostilleNumber": record.get("apostille_number")
+                    "solicitudCode": merged_rec.get("solicitud_code"),
+                    "mppeuVerified": bool(merged_rec.get("mppeu_verified", False) or "CERTIFICADO" in str(merged_rec.get("status", "")) or "APOSTILLADO" in str(merged_rec.get("status", ""))),
+                    "mppreVerified": bool(merged_rec.get("mppre_verified", False) or "APOSTILLADO" in str(merged_rec.get("status", ""))),
+                    "apostilleNumber": merged_rec.get("apostille_number")
                 }), 200
         except Exception as e:
             logger.warning(f"Database verification fallback error: {e}")
 
+    # 3. Búsqueda en Memoria / Cache Local (/tmp/usm_records_cache.json + registros canónicos)
     for r in _records_memory:
-        if (
-            r.get("hash") in hash_variations
-            or _normalize_hex(r.get("hash")) == clean_hash.lower()
-            or (is_plausible_tx_hash(r.get("tx_hash")) and _normalize_hex(r.get("tx_hash")) == clean_hash.lower())
-        ):
+        if _record_matches_query(r, raw_hash, clean_lower, hash_variations):
             try:
-                dt = datetime.datetime.fromisoformat(r.get("created_at").replace('Z', '+00:00'))
+                dt = datetime.datetime.fromisoformat(str(r.get("created_at") or "").replace('Z', '+00:00'))
                 ts = int(dt.timestamp())
             except Exception:
                 ts = int(datetime.datetime.now().timestamp())
             is_rev = r.get("is_revoked", False) or "Rechazado" in str(r.get("status", "")) or "Revocado" in str(r.get("status", ""))
-            safe_tx = _sanitize_tx_hash(r.get("tx_hash"), raw_hash)
+            safe_tx = _sanitize_tx_hash(r.get("tx_hash"), r.get("hash") or raw_hash)
             return jsonify({
                 "exists": True,
-                "isOnChainSmartContract": False,
+                "canonicalHash": r.get("hash") or raw_hash,
+                "verificationProof": _create_verification_proof(r),
+                "isOnChainSmartContract": is_plausible_tx_hash(safe_tx, r.get("hash") or raw_hash),
                 "isRevoked": is_rev,
                 "status": r.get("status", "VALIDADO E INMUTABLE"),
                 "rejectionReason": r.get("rejection_reason"),
@@ -2373,10 +2533,58 @@ def verify_blockchain_document(doc_hash: str):
                 "contractAddress": contract_addr,
                 "txHash": safe_tx,
                 "solicitudCode": r.get("solicitud_code"),
-                "mppeuVerified": r.get("mppeu_verified", False),
-                "mppreVerified": r.get("mppre_verified", False),
+                "mppeuVerified": bool(r.get("mppeu_verified", False) or "CERTIFICADO" in str(r.get("status", "")) or "APOSTILLADO" in str(r.get("status", ""))),
+                "mppreVerified": bool(r.get("mppre_verified", False) or "APOSTILLADO" in str(r.get("status", ""))),
                 "apostilleNumber": r.get("apostille_number")
             }), 200
+
+    # 4. Soporte para el Hash de Referencia del Laboratorio Criptográfico de Efecto Avalancha
+    if clean_hash.upper() == BASELINE_AVALANCHE_HASH:
+        return jsonify({
+            "exists": True,
+            "canonicalHash": f"0x{BASELINE_AVALANCHE_HASH}",
+            "isOnChainSmartContract": False,
+            "isRevoked": False,
+            "status": "CERTIFICADO_MPPEU (EXPEDIENTE DE REFERENCIA CRIPTOGRÁFICA)",
+            "ownerName": "MAURO DANIEL MAIESE FERREIRA",
+            "cedula": "V-28.315.101",
+            "documentType": "Título de Ingeniero de Sistemas — USM (Laboratorio SHA-256)",
+            "timestamp": int(datetime.datetime(2026, 10, 24, 14, 32).timestamp()),
+            "contractAddress": contract_addr,
+            "txHash": "PENDIENTE_ANCLAJE_ONCHAIN",
+            "solicitudCode": "GTU-2026-USM-LAB",
+            "mppeuVerified": True,
+            "mppreVerified": False
+        }), 200
+
+    # 5. Comprobante QR auto-verificable firmado con HMAC-SHA256 (resiliencia ante cold-start serverless)
+    verified_proof = _verify_signed_proof(proof_arg, raw_hash)
+    if verified_proof:
+        try:
+            dt = datetime.datetime.fromisoformat(str(verified_proof.get("ts") or "").replace('Z', '+00:00'))
+            ts = int(dt.timestamp())
+        except Exception:
+            ts = int(datetime.datetime.now().timestamp())
+        st_val = verified_proof.get("s") or "PENDIENTE_COTEJO_MPPEU"
+        is_rev = "Rechazado" in st_val or "Revocado" in st_val
+        return jsonify({
+            "exists": True,
+            "canonicalHash": verified_proof.get("h") or raw_hash,
+            "verificationProof": proof_arg,
+            "isOnChainSmartContract": False,
+            "isRevoked": is_rev,
+            "status": st_val,
+            "ownerName": verified_proof.get("n") or "Graduando USM",
+            "cedula": verified_proof.get("c") or "N/A",
+            "documentType": verified_proof.get("d") or "Título Universitario USM",
+            "timestamp": ts,
+            "contractAddress": contract_addr,
+            "txHash": "PENDIENTE_ANCLAJE_ONCHAIN",
+            "solicitudCode": verified_proof.get("sc") or None,
+            "apostilleNumber": verified_proof.get("ap") or None,
+            "mppeuVerified": "CERTIFICADO" in st_val or "APOSTILLADO" in st_val,
+            "mppreVerified": "APOSTILLADO" in st_val
+        }), 200
 
     return jsonify({
         "exists": False,
@@ -2387,8 +2595,11 @@ def verify_blockchain_document(doc_hash: str):
 @app.route("/blockchain/register", methods=["POST"])
 @app.route("/api/blockchain/register", methods=["POST"])
 def register_blockchain_document():
+    _load_records_cache()
     data = request.get_json() or {}
     doc_hash = data.get("hash")
+    file_hash = data.get("fileHash") or data.get("file_hash") or ""
+    opt_file_hash = data.get("optFileHash") or data.get("opt_file_hash") or ""
     owner_name = data.get("ownerName") or data.get("owner_name") or "Graduando USM"
     cedula = data.get("cedula", "V-00.000.000")
     account_cedula = data.get("accountCedula") or data.get("account_cedula") or cedula
@@ -2412,17 +2623,37 @@ def register_blockchain_document():
     payment_status = data.get("paymentStatus") or data.get("payment_status") or ("LIQUIDADA / CONCILIADA" if payment_reference else "")
     banco_receptor = data.get("bancoReceptor") or data.get("banco_receptor") or ""
     monto_arancel = data.get("montoArancel") or data.get("monto_arancel") or ""
-    form_data = data.get("formData") or data.get("form_data") or None
+    raw_form_data = data.get("formData") or data.get("form_data") or None
 
     now_iso = datetime.datetime.utcnow().isoformat() + "Z"
-    tx_hash = data.get("txHash") or data.get("tx_hash") or "0xPENDIENTE_COTEJO"
+    raw_tx_in = data.get("txHash") or data.get("tx_hash")
+    tx_hash = _sanitize_tx_hash(raw_tx_in, doc_hash) if raw_tx_in else "PENDIENTE_ANCLAJE_ONCHAIN"
     clean_doc_h = _normalize_hex(doc_hash)
 
     existing_idx = next((i for i, r in enumerate(_records_memory) if _normalize_hex(r.get("hash")) == clean_doc_h), None)
     prev_rec = _records_memory[existing_idx] if existing_idx is not None else {}
 
+    merged_form_data = dict(prev_rec.get("form_data") or {}) if isinstance(prev_rec.get("form_data"), dict) else {}
+    if isinstance(raw_form_data, dict):
+        merged_form_data.update(raw_form_data)
+    eff_file_hash = file_hash or prev_rec.get("file_hash") or merged_form_data.get("_file_hash") or ""
+    eff_opt_hash = opt_file_hash or prev_rec.get("opt_file_hash") or merged_form_data.get("_opt_file_hash") or ""
+    eff_pub_hash = pub_hash or prev_rec.get("pub_hash") or merged_form_data.get("_pub_hash") or ""
+    if eff_file_hash:
+        merged_form_data["_file_hash"] = eff_file_hash
+    if eff_opt_hash:
+        merged_form_data["_opt_file_hash"] = eff_opt_hash
+    if eff_pub_hash:
+        merged_form_data["_pub_hash"] = eff_pub_hash
+
+    prev_status = prev_rec.get("status")
+    target_status = data.get("status") or ("SAREN_PUB_LIQUIDADA" if saren_verified else "PENDIENTE_COTEJO_MPPEU")
+    final_status = prev_status if (prev_status and _get_status_weight(prev_status) > _get_status_weight(target_status)) else target_status
+
     new_rec = {
         "hash": prev_rec.get("hash") or doc_hash,
+        "file_hash": eff_file_hash,
+        "opt_file_hash": eff_opt_hash,
         "owner_name": owner_name or prev_rec.get("owner_name") or "Graduando USM",
         "cedula": cedula if cedula != "V-00.000.000" else (prev_rec.get("cedula") or cedula),
         "account_cedula": account_cedula or prev_rec.get("account_cedula") or cedula,
@@ -2430,8 +2661,8 @@ def register_blockchain_document():
         "account_email": account_email or prev_rec.get("account_email") or "",
         "document_type": prev_rec.get("document_type") or document_type,
         "document_url": document_url or prev_rec.get("document_url") or "",
-        "tx_hash": prev_rec.get("tx_hash") if (prev_rec.get("tx_hash") and "PENDIENTE" not in str(prev_rec.get("tx_hash"))) else tx_hash,
-        "status": prev_rec.get("status") or data.get("status") or ("SAREN_PUB_LIQUIDADA" if saren_verified else "PENDIENTE_COTEJO_MPPEU"),
+        "tx_hash": prev_rec.get("tx_hash") if is_plausible_tx_hash(prev_rec.get("tx_hash"), doc_hash) else tx_hash,
+        "status": final_status,
         "created_at": prev_rec.get("created_at") or now_iso,
         "verified_by": prev_rec.get("verified_by"),
         "rejection_reason": prev_rec.get("rejection_reason"),
@@ -2449,12 +2680,12 @@ def register_blockchain_document():
         "sede_horario": sede_horario or prev_rec.get("sede_horario") or "",
         "saren_verified": bool(saren_verified or prev_rec.get("saren_verified")),
         "pub_code": pub_code or prev_rec.get("pub_code") or "",
-        "pub_hash": pub_hash or prev_rec.get("pub_hash") or "",
+        "pub_hash": eff_pub_hash,
         "payment_reference": payment_reference or prev_rec.get("payment_reference") or "",
         "payment_status": payment_status or prev_rec.get("payment_status") or "",
         "banco_receptor": banco_receptor or prev_rec.get("banco_receptor") or "",
         "monto_arancel": monto_arancel or prev_rec.get("monto_arancel") or "",
-        "form_data": form_data or prev_rec.get("form_data")
+        "form_data": merged_form_data or None
     }
 
     if existing_idx is not None:
@@ -2464,32 +2695,20 @@ def register_blockchain_document():
 
     _save_records_cache()
 
-    if supabase:
-        try:
-            supabase.table("records").upsert(new_rec).execute()
-        except Exception as e:
-            logger.warning(f"Upsert completo falló ({e}), reintentando con columnas base de records...")
-            try:
-                base_keys = {
-                    "hash", "owner_name", "cedula", "document_type", "document_url",
-                    "solicitud_code", "tomo", "folio", "libro", "tx_hash", "status",
-                    "mppeu_verified", "mppre_verified", "apostille_number",
-                    "rejection_reason", "created_at"
-                }
-                base_rec = {k: v for k, v in new_rec.items() if k in base_keys}
-                supabase.table("records").upsert(base_rec).execute()
-            except Exception as e2:
-                logger.warning(f"No se pudo guardar en Supabase: {e2}")
+    supabase_rec = {k: v for k, v in new_rec.items() if k not in ("file_hash", "opt_file_hash")}
+    _safe_supabase_upsert_record(supabase_rec)
 
-    increment_stat("docs_prevalidados", 1, log_entry=f"SOLICITUD: Trámite {solicitud_code} emitido para {owner_name}.")
+    proof_token = _create_verification_proof(new_rec)
+    increment_stat("docs_prevalidados", 1, log_entry=f"SOLICITUD: Trámite {new_rec['solicitud_code']} emitido para {new_rec['owner_name']}.")
     dispatch_document_notification("SOLICITUD_CREADA", new_rec)
     return jsonify({
         "success": True,
         "message": "Solicitud de trámite GTU generada exitosamente.",
-        "hash": doc_hash,
-        "txHash": tx_hash,
-        "solicitudCode": solicitud_code,
-        "status": "PENDIENTE_COTEJO_MPPEU",
+        "hash": new_rec["hash"],
+        "txHash": new_rec["tx_hash"],
+        "solicitudCode": new_rec["solicitud_code"],
+        "verificationProof": proof_token,
+        "status": new_rec["status"],
         "record": map_record(new_rec)
     }), 200
 
@@ -2719,7 +2938,16 @@ def get_records_by_cedula(cedula: str):
         try:
             res = supabase.table("records").select("*").in_("cedula", variations).order("created_at", desc=True).execute()
             if res.data and len(res.data) > 0:
-                db_records = [map_record(r) for r in res.data]
+                db_records.extend([map_record(r) for r in res.data])
+        except Exception:
+            pass
+        try:
+            res_acc = supabase.table("records").select("*").in_("account_cedula", variations).order("created_at", desc=True).execute()
+            if res_acc.data and len(res_acc.data) > 0:
+                existing_hashes = {_normalize_hex(x.get("hash")) for x in db_records}
+                for row in res_acc.data:
+                    if _normalize_hex(row.get("hash")) not in existing_hashes:
+                        db_records.append(map_record(row))
         except Exception:
             pass
 
@@ -2848,20 +3076,14 @@ def mppeu_certify_record(doc_hash: str):
     _save_records_cache()
 
     if supabase:
-        try:
-            upd = {
-                "status": "CERTIFICADO_MPPEU",
-                "mppeu_verified": True,
-                "mppeu_officer": f"{auditor_name} ({auditor_cargo})",
-                "mppeu_date": now_str,
-                "tx_hash": tx_hash,
-                "verified_by": auditor_name
-            }
-            supabase.table("records").update(upd).eq("hash", doc_hash).execute()
-            supabase.table("records").update(upd).eq("hash", f"0x{clean_h}").execute()
-            supabase.table("records").update(upd).eq("hash", clean_h).execute()
-        except Exception as e:
-            logger.warning(f"Error actualizando certificación MPPEU en Supabase: {e}")
+        _safe_supabase_update_record(doc_hash, {
+            "status": "CERTIFICADO_MPPEU",
+            "mppeu_verified": True,
+            "mppeu_officer": f"{auditor_name} ({auditor_cargo})",
+            "mppeu_date": now_str,
+            "tx_hash": tx_hash,
+            "verified_by": auditor_name
+        })
 
     increment_stat("titulos_blockchain", 1, log_entry=f"MPPEU GTU: Documento {doc_hash[:10]}... certificado por {auditor_name}{' (anclado en Sepolia)' if on_chain_anchored else ' (pendiente anclaje Sepolia)'}.")
     rec_for_notif = next((r for r in _records_memory if _normalize_hex(r.get("hash")) == clean_h), {"hash": doc_hash})
@@ -2917,16 +3139,10 @@ def request_apostille_endpoint(doc_hash: str):
     _save_records_cache()
 
     if supabase:
-        try:
-            upd = {
-                "status": "PENDIENTE_APOSTILLA_MPPRE",
-                "rejection_reason": None
-            }
-            supabase.table("records").update(upd).eq("hash", doc_hash).execute()
-            supabase.table("records").update(upd).eq("hash", f"0x{clean_h}").execute()
-            supabase.table("records").update(upd).eq("hash", clean_h).execute()
-        except Exception as e:
-            logger.warning(f"Error actualizando solicitud de apostilla en Supabase: {e}")
+        _safe_supabase_update_record(doc_hash, {
+            "status": "PENDIENTE_APOSTILLA_MPPRE",
+            "rejection_reason": None
+        })
 
     increment_stat("docs_prevalidados", 0, log_entry=f"SOLICITUD APOSTILLA: Graduando solicitó Apostilla MPPRE para país {country_destiny} (Doc {doc_hash[:10]}...).")
     rec_for_notif = next((r for r in _records_memory if _normalize_hex(r.get("hash")) == clean_h), {"hash": doc_hash, "country_destiny": country_destiny})
@@ -3009,21 +3225,15 @@ def mppre_apostille_record(doc_hash: str):
     _save_records_cache()
 
     if supabase:
-        try:
-            upd = {
-                "status": "APOSTILLADO_MPPRE",
-                "mppre_verified": True,
-                "mppre_officer": f"{auditor_name} (Cancillería)",
-                "mppre_date": now_str,
-                "apostille_number": apostille_num,
-                "verified_by": auditor_name,
-                "tx_hash": tx_hash
-            }
-            supabase.table("records").update(upd).eq("hash", doc_hash).execute()
-            supabase.table("records").update(upd).eq("hash", f"0x{clean_h}").execute()
-            supabase.table("records").update(upd).eq("hash", clean_h).execute()
-        except Exception as e:
-            logger.warning(f"Error actualizando apostilla MPPRE en Supabase: {e}")
+        _safe_supabase_update_record(doc_hash, {
+            "status": "APOSTILLADO_MPPRE",
+            "mppre_verified": True,
+            "mppre_officer": f"{auditor_name} (Cancillería)",
+            "mppre_date": now_str,
+            "apostille_number": apostille_num,
+            "verified_by": auditor_name,
+            "tx_hash": tx_hash
+        })
 
     increment_stat("titulos_blockchain", 0, log_entry=f"MPPRE APOSTILLA: Documento {doc_hash[:10]}... apostillado legalmente con código {apostille_num} por {auditor_name}.")
     rec_for_notif = next((r for r in _records_memory if _normalize_hex(r.get("hash")) == clean_h), {"hash": doc_hash, "apostille_number": apostille_num})
@@ -3116,20 +3326,15 @@ def verify_record_status(doc_hash: str):
     _save_records_cache()
 
     if supabase:
-        try:
-            upd = {
-                "status": status_str,
-                "verified_by": auditor_info
-            }
-            if is_mppeu:
-                upd["mppeu_verified"] = True
-            if is_mppre:
-                upd["mppre_verified"] = True
-            supabase.table("records").update(upd).eq("hash", doc_hash).execute()
-            supabase.table("records").update(upd).eq("hash", f"0x{clean_h}").execute()
-            supabase.table("records").update(upd).eq("hash", clean_h).execute()
-        except Exception as e:
-            logger.warning(f"Error actualizando verified_by en Supabase: {e}")
+        upd = {
+            "status": status_str,
+            "verified_by": auditor_info
+        }
+        if is_mppeu:
+            upd["mppeu_verified"] = True
+        if is_mppre:
+            upd["mppre_verified"] = True
+        _safe_supabase_update_record(doc_hash, upd)
 
     increment_stat("titulos_blockchain", 0, log_entry=f"AUDITORÍA: Documento {doc_hash[:10]}... verificado por {auditor_info}.")
     return jsonify({"success": True, "message": "Documento verificado exitosamente.", "status": status_str, "verifiedBy": auditor_info}), 200
@@ -3169,17 +3374,11 @@ def reject_record_status(doc_hash: str):
     _save_records_cache()
 
     if supabase:
-        try:
-            upd = {
-                "status": status_str,
-                "rejection_reason": reason,
-                "verified_by": auditor_info
-            }
-            supabase.table("records").update(upd).eq("hash", doc_hash).execute()
-            supabase.table("records").update(upd).eq("hash", f"0x{clean_h}").execute()
-            supabase.table("records").update(upd).eq("hash", clean_h).execute()
-        except Exception as e:
-            logger.warning(f"Error actualizando rechazo en Supabase: {e}")
+        _safe_supabase_update_record(doc_hash, {
+            "status": status_str,
+            "rejection_reason": reason,
+            "verified_by": auditor_info
+        })
 
     increment_stat("titulos_blockchain", 0, log_entry=f"RECHAZO: Documento {doc_hash[:10]}... rechazado por {auditor_info}: {reason}.")
     rec_for_notif = next((r for r in _records_memory if _normalize_hex(r.get("hash")) == clean_h), {"hash": doc_hash, "rejection_reason": reason})
@@ -3193,6 +3392,8 @@ def get_digital_certificate(doc_hash: str):
     _load_records_cache()
     raw_hash = doc_hash.strip()
     clean_hash = raw_hash[2:] if raw_hash.lower().startswith('0x') else raw_hash
+    clean_lower = clean_hash.lower()
+    proof_arg = (request.args.get("v") or "").strip()
 
     hash_variations = list(set([
         raw_hash, raw_hash.upper(), raw_hash.lower(),
@@ -3203,6 +3404,8 @@ def get_digital_certificate(doc_hash: str):
     owner_name = None
     cedula = None
     doc_type = None
+    canonical_hash = raw_hash
+    matched_rec_obj = None
     timestamp = int(datetime.datetime.now().timestamp())
     tx_hash = None
     verified_by = "GTU (MPPEU) / Cancillería (MPPRE)"
@@ -3226,53 +3429,71 @@ def get_digital_certificate(doc_hash: str):
                 pass
 
     if supabase:
-        for h in hash_variations:
-            try:
-                res = supabase.table("records").select("*").eq("hash", h).execute()
-                if res.data and len(res.data) > 0:
-                    rec = res.data[0]
-                    if not owner_name:
-                        owner_name = rec.get("owner_name", "Graduando USM")
-                        cedula = rec.get("cedula", "V-28.315.101")
-                        doc_type = rec.get("document_type", "Título de Grado USM")
-                    cand_tx = _sanitize_tx_hash(rec.get("tx_hash"), raw_hash)
-                    if is_plausible_tx_hash(cand_tx, raw_hash):
-                        tx_hash = cand_tx
-                    verified_by = rec.get("verified_by") or verified_by
-                    if rec.get("is_revoked") or "Rechazado" in str(rec.get("status", "")) or "Revocado" in str(rec.get("status", "")):
-                        is_revoked_on_chain = True
-                    try:
-                        dt = datetime.datetime.fromisoformat(rec.get("created_at").replace('Z', '+00:00'))
-                        timestamp = int(dt.timestamp())
-                    except Exception:
-                        pass
-                    break
-            except Exception as e:
-                logger.warning(f"Error consultando Supabase para certificado: {e}")
+        try:
+            rec = None
+            res = supabase.table("records").select("*").in_("hash", hash_variations).execute()
+            if res.data and len(res.data) > 0:
+                rec = res.data[0]
+            else:
+                recent_res = supabase.table("records").select("*").order("created_at", desc=True).limit(100).execute()
+                if recent_res.data:
+                    rec = next((row for row in recent_res.data if _record_matches_query(row, raw_hash, clean_lower, hash_variations)), None)
+            if rec:
+                matched_rec_obj = rec
+                canonical_hash = rec.get("hash") or canonical_hash
+                if not owner_name:
+                    owner_name = rec.get("owner_name", "Graduando USM")
+                    cedula = rec.get("cedula", "V-28.315.101")
+                    doc_type = rec.get("document_type", "Título de Grado USM")
+                cand_tx = _sanitize_tx_hash(rec.get("tx_hash"), canonical_hash)
+                if is_plausible_tx_hash(cand_tx, canonical_hash):
+                    tx_hash = cand_tx
+                verified_by = rec.get("verified_by") or verified_by
+                if rec.get("is_revoked") or "Rechazado" in str(rec.get("status", "")) or "Revocado" in str(rec.get("status", "")):
+                    is_revoked_on_chain = True
+                try:
+                    dt = datetime.datetime.fromisoformat(str(rec.get("created_at") or "").replace('Z', '+00:00'))
+                    timestamp = int(dt.timestamp())
+                except Exception:
+                    pass
+        except Exception as e:
+            logger.warning(f"Error consultando Supabase para certificado: {e}")
 
     if not owner_name or not tx_hash:
         for r in _records_memory:
-            if (
-                r.get("hash") in hash_variations
-                or _normalize_hex(r.get("hash")) == clean_hash.lower()
-                or (is_plausible_tx_hash(r.get("tx_hash")) and _normalize_hex(r.get("tx_hash")) == clean_hash.lower())
-            ):
+            if _record_matches_query(r, raw_hash, clean_lower, hash_variations):
+                matched_rec_obj = matched_rec_obj or r
+                canonical_hash = r.get("hash") or canonical_hash
                 if not owner_name:
                     owner_name = r.get("owner_name", "Graduando USM")
                     cedula = r.get("cedula", "V-28.315.101")
                     doc_type = r.get("document_type", "Título Universitario USM")
-                cand_tx = _sanitize_tx_hash(r.get("tx_hash"), raw_hash)
-                if not tx_hash and is_plausible_tx_hash(cand_tx, raw_hash):
+                cand_tx = _sanitize_tx_hash(r.get("tx_hash"), canonical_hash)
+                if not tx_hash and is_plausible_tx_hash(cand_tx, canonical_hash):
                     tx_hash = cand_tx
                 verified_by = r.get("verified_by") or verified_by
                 if r.get("is_revoked") or "Rechazado" in str(r.get("status", "")) or "Revocado" in str(r.get("status", "")):
                     is_revoked_on_chain = True
                 try:
-                    dt = datetime.datetime.fromisoformat(r.get("created_at").replace('Z', '+00:00'))
+                    dt = datetime.datetime.fromisoformat(str(r.get("created_at") or "").replace('Z', '+00:00'))
                     timestamp = int(dt.timestamp())
                 except Exception:
                     pass
                 break
+
+    if not owner_name and clean_hash.upper() == BASELINE_AVALANCHE_HASH:
+        canonical_hash = f"0x{BASELINE_AVALANCHE_HASH}"
+        owner_name = "MAURO DANIEL MAIESE FERREIRA"
+        cedula = "V-28.315.101"
+        doc_type = "Título de Ingeniero de Sistemas — USM"
+
+    if not owner_name and proof_arg:
+        verified_proof = _verify_signed_proof(proof_arg, raw_hash)
+        if verified_proof:
+            canonical_hash = verified_proof.get("h") or canonical_hash
+            owner_name = verified_proof.get("n") or "Graduando USM"
+            cedula = verified_proof.get("c") or "N/A"
+            doc_type = verified_proof.get("d") or "Título Universitario USM"
 
     is_demo_fallback = False
     if not owner_name:
@@ -3284,7 +3505,14 @@ def get_digital_certificate(doc_hash: str):
         else:
             return jsonify({"detail": "Documento no registrado en la blockchain ni en la base de datos."}), 404
 
-    verify_url = f"{FRONTEND_URL}/?hash={doc_hash}"
+    proof_out = _create_verification_proof(matched_rec_obj) if matched_rec_obj else (proof_arg if proof_arg else _create_verification_proof({
+        "hash": canonical_hash,
+        "owner_name": owner_name,
+        "cedula": cedula,
+        "document_type": doc_type,
+        "status": "REVOCADO / ANULADO" if is_revoked_on_chain else "CERTIFICADO_MPPEU"
+    }))
+    verify_url = f"{FRONTEND_URL}/?hash={canonical_hash}" + (f"&v={proof_out}" if proof_out else "")
     return jsonify({
         "title": "CERTIFICADO DE AUTENTICIDAD DIGITAL",
         "institution": "Universidad Santa María - Facultad de Ingeniería",
@@ -3297,9 +3525,10 @@ def get_digital_certificate(doc_hash: str):
         "network": "Ethereum Sepolia Testnet",
         "contract_address": contract_addr,
         "registration_date": str(datetime.datetime.fromtimestamp(timestamp)),
-        "document_hash": doc_hash,
+        "document_hash": canonical_hash,
         "tx_hash": tx_hash,
         "verified_by": verified_by,
+        "verification_proof": proof_out,
         "qr_link": verify_url,
         "verification_url": verify_url,
         "is_demo_fallback": is_demo_fallback

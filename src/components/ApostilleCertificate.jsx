@@ -13,7 +13,7 @@ const ApostilleCertificate = ({ record, onClose }) => {
   if (typeof document === "undefined") return null;
 
   const apostilleNumber = record.apostilleNumber || `APO-VE-2026-${(record.hash || '8492').substring(2, 8).toUpperCase()}`;
-  const verifyUrl = `${window.location.origin}/?hash=${record.hash || ''}`;
+  const verifyUrl = `${window.location.origin}/?hash=${encodeURIComponent(record.hash || '')}${record.verificationProof ? `&v=${encodeURIComponent(record.verificationProof)}` : ''}`;
   const issueDate = record.mppreDate || new Date().toLocaleDateString('es-VE');
 
   const handleDownloadPDF = () => {

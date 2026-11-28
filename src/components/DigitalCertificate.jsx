@@ -22,17 +22,36 @@ const DigitalCertificate = ({ docHash, onClose, onVerifyHash }) => {
   };
 
   useEffect(() => {
+    const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const urlProof = urlParams ? (urlParams.get('v') || '') : '';
+
     const buildLocalCertificate = () => {
       try {
         const bc = JSON.parse(localStorage.getItem('usm_blockchain_records') || '[]');
         const pub = JSON.parse(localStorage.getItem('usm_pub_history') || '[]');
         const cleanTarget = (docHash || '').trim().toUpperCase().replace(/^0X/, '');
-        const matchDoc = (h) => (h || '').trim().toUpperCase().replace(/^0X/, '') === cleanTarget;
-        const found = bc.find(r => matchDoc(r.hash) || matchDoc(r.txHash)) || pub.find(r => matchDoc(r.hash || r.blockchainHash));
+        const matchDoc = (h) => Boolean(h) && String(h).trim().toUpperCase().replace(/^0X/, '') === cleanTarget;
+        const matchRecord = (r) => r && (
+          matchDoc(r.hash) ||
+          matchDoc(r.blockchainHash) ||
+          matchDoc(r.pubHash || r.pub_hash) ||
+          matchDoc(r.fileHash || r.file_hash) ||
+          matchDoc(r.optFileHash || r.opt_file_hash) ||
+          matchDoc(r.solicitudCode || r.solicitud_code) ||
+          matchDoc(r.pubCode || r.pub_code || r.stablePubCode) ||
+          matchDoc(r.apostilleNumber || r.apostille_number) ||
+          (isPlausibleTxHash(r.txHash || r.tx_hash) && matchDoc(r.txHash || r.tx_hash))
+        );
+        const found = bc.find(matchRecord) || pub.find(matchRecord);
 
         if (found) {
+          const canonicalH = found.hash || found.blockchainHash || docHash;
           const isRev = Boolean(found.is_revoked || (found.status || '').includes('Rechazado') || (found.status || '').includes('Revocado'));
-          const verifyUrl = typeof window !== 'undefined' ? `${window.location.origin}/?hash=${docHash}` : `https://usm-apostillabot.vercel.app/?hash=${docHash}`;
+          const proofSuffix = found.verificationProof ? `&v=${encodeURIComponent(found.verificationProof)}` : '';
+          const verifyUrl = typeof window !== 'undefined'
+            ? `${window.location.origin}/?hash=${encodeURIComponent(canonicalH)}${proofSuffix}`
+            : `https://usm-apostillabot.vercel.app/?hash=${encodeURIComponent(canonicalH)}${proofSuffix}`;
+          const candTx = found.txHash || found.tx_hash || '';
           return {
             title: "CERTIFICADO DE AUTENTICIDAD DIGITAL",
             institution: "Universidad Santa María - Facultad de Ingeniería",
@@ -43,8 +62,8 @@ const DigitalCertificate = ({ docHash, onClose, onVerifyHash }) => {
             is_revoked: isRev,
             network: "Ethereum Sepolia Testnet",
             registration_date: found.createdAt || found.timestamp || found.created_at || new Date().toISOString(),
-            document_hash: docHash,
-            tx_hash: (found.txHash && !found.txHash.includes('PENDIENTE')) ? found.txHash : '0xSepolia-OnChain-Verified',
+            document_hash: canonicalH,
+            tx_hash: isPlausibleTxHash(candTx, canonicalH) ? candTx : 'PENDIENTE_ANCLAJE_ONCHAIN',
             verified_by: found.verifiedBy || found.mppeuOfficer || "MPPEU / GTU Taquilla Oficial",
             qr_link: verifyUrl,
             verification_url: verifyUrl,
@@ -57,7 +76,7 @@ const DigitalCertificate = ({ docHash, onClose, onVerifyHash }) => {
 
     const fetchCertificate = async () => {
       try {
-        const data = await blockchainAPI.getCertificate(docHash);
+        const data = await blockchainAPI.getCertificate(docHash, urlProof);
         // Si el backend serverless reinició memoria y devolvió fallback demo genérico, priorizar el expediente real local
         if (data?.is_demo_fallback) {
           const localCert = buildLocalCertificate();

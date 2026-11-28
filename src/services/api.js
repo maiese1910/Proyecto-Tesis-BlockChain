@@ -155,8 +155,11 @@ export const profilesAPI = {
 
 // ─── Blockchain ─────────────────────────────────────────────────────────────
 export const blockchainAPI = {
-  verify: (hash) =>
-    apiFetch(`/blockchain/verify/${hash}`),
+  verify: (hash, proof = '') => {
+    const cleanH = encodeURIComponent(String(hash || '').trim());
+    const qs = proof ? `?v=${encodeURIComponent(proof)}` : '';
+    return apiFetch(`/blockchain/verify/${cleanH}${qs}`);
+  },
 
   getAllRecords: () =>
     apiFetch('/blockchain/records'),
@@ -185,8 +188,11 @@ export const blockchainAPI = {
   sendRawTx: (rawTxHex) =>
     apiFetch('/blockchain/send-raw-tx', { method: 'POST', body: { raw_transaction: rawTxHex } }),
 
-  getCertificate: (hash) =>
-    apiFetch(`/blockchain/certificate/${hash}`),
+  getCertificate: (hash, proof = '') => {
+    const cleanH = encodeURIComponent(String(hash || '').trim());
+    const qs = proof ? `?v=${encodeURIComponent(proof)}` : '';
+    return apiFetch(`/blockchain/certificate/${cleanH}${qs}`);
+  },
 
   getContractAddress: () =>
     apiFetch('/blockchain/contract-address'),

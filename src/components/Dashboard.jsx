@@ -297,7 +297,12 @@ const Dashboard = ({ user, onNavigate, onVerifyHash }) => {
       detailedLogs.push(`[${timeStr}] [ETAPA 2 - PUB / ARANCELES] Planilla Única Bancaria (${code}) generada y vinculada a Cédula ${r.cedula || user?.cedula}.`);
     }
     if (r.mppeuVerified || st.includes('CERTIFICADO') || st.includes('APOSTILLADO')) {
-      detailedLogs.push(`[${timeStr}] [ETAPA 3 - AUDITORÍA GTU (MPPEU)] Sello Electrónico GTU acreditado y transacción anclada en Sepolia (${(r.txHash || '0xSepolia').slice(0, 14)}...).`);
+      const hasRealTx = r.txHash && String(r.txHash).startsWith('0x') && !String(r.txHash).toUpperCase().includes('PENDIENTE') && String(r.txHash).length === 66;
+      detailedLogs.push(
+        hasRealTx
+          ? `[${timeStr}] [ETAPA 3 - AUDITORÍA GTU (MPPEU)] Sello Electrónico GTU acreditado y transacción anclada en Sepolia (${String(r.txHash).slice(0, 14)}...).`
+          : `[${timeStr}] [ETAPA 3 - AUDITORÍA GTU (MPPEU)] Sello Electrónico GTU acreditado en registro ministerial (pendiente de anclaje on-chain en Sepolia).`
+      );
     }
     if (st === 'PENDIENTE_APOSTILLA_MPPRE') {
       detailedLogs.push(`[${timeStr}] [ETAPA 4 - CANCILLERÍA (MPPRE)] Solicitud de Apostilla radicada ante Cancillería para ${r.countryDestiny || r.country_destiny || 'Exterior'}.`);

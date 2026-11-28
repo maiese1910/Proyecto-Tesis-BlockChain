@@ -53,7 +53,12 @@ const LandingPortal = ({ onStudentLogin }) => {
   const displayDocs = Math.max(stats.docs_prevalidados || 0, localDocs.length);
   const displayBlockchain = Math.max(
     stats.titulos_blockchain || 0,
-    localDocs.filter(r => (r.status || '').includes('CERTIFICADO') || (r.status || '').includes('APOSTILLADO') || (r.status || '').includes('Verificado') || r.txHash?.startsWith('0x')).length
+    localDocs.filter(r =>
+      (r.status || '').includes('CERTIFICADO') ||
+      (r.status || '').includes('APOSTILLADO') ||
+      (r.status || '').includes('Verificado') ||
+      (r.txHash && String(r.txHash).startsWith('0x') && !String(r.txHash).toUpperCase().includes('PENDIENTE') && String(r.txHash).length === 66)
+    ).length
   );
   const displayHoras = Math.round(displayDocs * 4.5 * 10) / 10;
   const displayOnlineUsers = Math.max(stats.usuarios_en_linea || 1, 1);

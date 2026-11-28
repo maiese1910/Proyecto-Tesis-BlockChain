@@ -509,7 +509,7 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
 
       // Si hay un expediente vinculado del OCR, usamos su mismo hash principal para NO duplicar
       const canonicalHash = linkedRecord?.hash || calculatedPubHash;
-      const cedulaToSave = user?.cedula || finalFormData.cedula;
+      const cedulaToSave = linkedRecord?.cedula || finalFormData.cedula || user?.cedula;
       const pubCode = stablePubCode.current;
       const nowIso = new Date().toISOString();
 
@@ -615,9 +615,11 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
 
       // 5. Sincronizar con el Backend Flask (/blockchain/register hace merge inteligente)
       try {
-        await blockchainAPI.register({
+        const regRes = await blockchainAPI.register({
           hash: canonicalHash,
           pubHash: calculatedPubHash,
+          fileHash: existingBc.fileHash || '',
+          optFileHash: existingBc.optFileHash || '',
           ownerName: finalFormData.nombre_completo,
           cedula: cedulaToSave,
           accountCedula: user?.cedula || cedulaToSave,
@@ -638,6 +640,13 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
           sedeHorario: finalFormData.sede_horario,
           formData: finalFormData
         });
+        if (regRes?.verificationProof) {
+          updatedBcRecord.verificationProof = regRes.verificationProof;
+          const curBc = JSON.parse(localStorage.getItem('usm_blockchain_records') || '[]');
+          localStorage.setItem('usm_blockchain_records', JSON.stringify(curBc.map(r => (r.hash || '').toUpperCase() === canonicalHash.toUpperCase() ? { ...r, verificationProof: regRes.verificationProof } : r)));
+          const curPub = JSON.parse(localStorage.getItem('usm_pub_history') || '[]');
+          localStorage.setItem('usm_pub_history', JSON.stringify(curPub.map(r => ((r.hash || r.blockchainHash || '').toUpperCase() === canonicalHash.toUpperCase()) ? { ...r, verificationProof: regRes.verificationProof } : r)));
+        }
       } catch (err) {
         console.warn('Backend sync fallback local en PUBForm:', err);
       }
@@ -1761,12 +1770,12 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
                   </p>
                   <div style={{ width: '62px', height: '62px', display: 'grid', placeItems: 'center' }}>
                     <QRCodeSVG
-                      value={`${window.location.origin}/?hash=${blockchainHash || linkedRecordObj?.hash || stablePubCode.current}`}
+                      value={`${window.location.origin}/?hash=${encodeURIComponent(blockchainHash || linkedRecordObj?.hash || pubSpecificHash || stablePubCode.current)}${linkedRecordObj?.verificationProof ? `&v=${encodeURIComponent(linkedRecordObj.verificationProof)}` : ''}`}
                       size={60}
                     />
                   </div>
                   <p style={{ fontSize: '0.42rem', marginTop: '0.2rem', fontFamily: 'monospace', color: '#2d3748' }}>
-                    {(blockchainHash || linkedRecordObj?.hash || stablePubCode.current).substring(0, 18)}...
+                    {(blockchainHash || linkedRecordObj?.hash || pubSpecificHash || stablePubCode.current).substring(0, 18)}...
                   </p>
                 </div>
               </div>

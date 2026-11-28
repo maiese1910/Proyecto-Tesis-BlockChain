@@ -295,10 +295,14 @@ class AcademicDegreeNER:
     NOISE_TITULAR_RE = re.compile(
         r'\b(?:rep[uú]blica|bolivariana|venezuela|panam[aá]|universidad|universidab|instituto|colegio|'
         r'facultad|facultab|escuela|rector|rectora|vicerrector|secretar[ií][oa]|decano|decana|registrador|'
-        r'ministerio|poder\s+popular|consejo|diploma|grado\s+acad[eé]mico|autoridad|leyes|requisitos|'
-        r't[ií1]tulo|licenciad[oa]|ingenier[ií]?[oa]|abogad[oa]|m[eé]dic[oa]|cirujan[oa]|odont[oó]log[oa]|'
-        r'farmac[eé]utic[oa]|arquitect[oa]|economista|contador|educaci[oó]n|derecho|ciencias|pol[ií]ticas|'
-        r'medicina|sistemas|computaci[oó]n|administraci[oó]n|contadur[ií]a|comunicaci[oó]n|'
+        r'ministerio|poder\s+popular|consejo|diploma|grado\s+acad[eé]mico|autoridad|autoridades|leyes|requisitos|'
+        r't[ií1]tulo|licenciad[oa]|ingenier[ií]?[oa]|abogad[oa]|m[eé]dic[oa]|cirujan[oa]|odont[oó]log[oa]|odontolog[ií]a|'
+        r'farmac[eé]utic[oa]|farmacia|arquitect[oa]|arquitectura|economista|econom[ií]a|contador|educaci[oó]n|'
+        r'derecho|ciencias|pol[ií]ticas|medicina|sistemas|computaci[oó]n|inform[aá]tica|telecomunicaciones|'
+        r'administraci[oó]n|contadur[ií]a|comunicaci[oó]n|enfermer[ií]a|psicolog[ií]a|humanidades|'
+        r'relaciones|industriales|internacionales|estudios|nutrici[oó]n|diet[eé]tica|bioan[aá]lisis|fisioterapia|'
+        r'filosof[ií]a|agronom[ií]a|veterinaria|biolog[ií]a|qu[ií]mica|f[ií]sica|matem[aá]tica|'
+        r'promoci[oó]n|menci[oó]n|cum\s+laude|summa|magna|expediente|aprobado|'
         r'registrado|libro|tomo|folio|acta|hago\s+saber|hace\s+saber|confiere|contiere|otorga|'
         r'constar|firmado|sellado|caracas|m[eé]rida|maracaibo|valencia|barquisimeto)\b',
         re.IGNORECASE
@@ -306,26 +310,35 @@ class AcademicDegreeNER:
 
     @classmethod
     def _clean_person_name(cls, raw: Optional[str]) -> Optional[str]:
-        """Limpia prefijos/sufijos solemnes y valida que el candidato sea un nombre humano real."""
+        """Limpia prefijos/sufijos solemnes, bordes ornamentales y valida que sea un nombre humano real."""
         if not raw or not isinstance(raw, str):
             return None
         cand = ' '.join(raw.strip().split())
+
+        # Eliminar artefactos de bordes ornamentales de pergaminos leídos por OCR (|, 1, !, ~, «, »)
+        cand = re.sub(r'^(?:\s*[\|!~«»*_—–•·°º]+\s*|\s*\b[1lI|]\s+)+', '', cand).strip()
+        cand = re.sub(r'(?:\s+[1lI|]\b\s*|\s*[\|!~«»*_—–•·°º]+\s*)+$', '', cand).strip()
+
         # Limpiar fórmulas introductorias repetidas
-        for _ in range(3):
+        for _ in range(4):
             cand = re.sub(
-                r'^(?:que|a\s+favor\s+de|a\s+la\s+ciudadana|al\s+ciudadano|el\s+ciudadano|la\s+ciudadana|'
-                r'al\s+bachiller|a\s+la\s+bachiller|el\s+bachiller|la\s+bachiller|ciudadan[oa]|bachiller|'
-                r'br\.?|lic\.?|ing\.?|dr\.?|dra\.?|sr\.?|sra\.?|don|do[ñn]a|a|al|de|por|[:;#\-,.\s])+\s*',
+                r'^(?:que|a\s+favor\s+de|otorgado\s+a|conferido\s+a|se\s+confiere\s+a|'
+                r'a\s+la\s+ciudadana|al\s+ciudadano|el\s+ciudadano|la\s+ciudadana|'
+                r'al\s+bachiller|a\s+la\s+bachiller|el\s+bachiller|la\s+bachiller|'
+                r'al\s+graduando|a\s+la\s+graduanda|el\s+graduando|la\s+graduanda|'
+                r'ciudadan[oa]|bachiller|joven|br\.?|lic\.?|ing\.?|dr\.?|dra\.?|sr\.?|sra\.?|don|do[ñn]a|'
+                r'a|al|de|por|[:;#\-,.\s])+\s*',
                 '',
                 cand,
                 flags=re.IGNORECASE
             ).strip()
 
-        # Recortar cláusulas legales posteriores en la misma línea
+        # Recortar cláusulas legales o biográficas posteriores en la misma línea
         cand = re.sub(
             r'\s*(?:,\s*)?(?:titular\s+de\s+la\s+c[eé]dula|portador(?:a)?\s+de\s+la\s+c[eé]dula|'
-            r'titular|portador(?:a)?|c[eé]dula\s+de\s+identidad|c[eé]dula|de\s+la\s+c[eé]dula|'
-            r'c\.?\s*i\.?(?:\s|[:#\-n°º]|$)|pasaporte|natural\s+de\b|nacid[oa]\s+en\b|nacid[oa]\s+el\b|'
+            r'identificad[oa]\s+con|con\s+c[eé]dula|titular|portador(?:a)?|c[eé]dula\s+de\s+identidad|'
+            r'c[eé]dula|de\s+la\s+c[eé]dula|c\.?\s*i\.?(?:\s|[:#\-n°º]|$)|n[°ºo.]+\s*\d|nro\.?\s*\d|'
+            r'pasaporte|natural\s+de\b|nacid[oa]\s+en\b|nacid[oa]\s+el\b|'
             r'venezolan[oa]\b|paname[ñn][oa]\b|colombian[oa]\b|mayor\s+de\s+edad|'
             r'quien\s+cumpli|ha\s+cumplido|cumpli[oó]|habiendo\s+cumplido|por\s+haber|por\s+lo\s+cual|'
             r'opt[oó]\s+al|aspir[oó]\s+al|para\s+optar|el\s+t[ií1]tulo|el\s+t[ií1]tvlo|el\s+grado|'
@@ -335,21 +348,35 @@ class AcademicDegreeNER:
             flags=re.IGNORECASE | re.DOTALL
         ).strip()
 
-        cand = cand.strip(" ,;:-#*\"'()[]{}")
-        if not (5 <= len(cand) <= 65):
+        cand = cand.strip(" ,;:-#*\"'()[]{}|!~«»_—–")
+        if not (5 <= len(cand) <= 68):
+            return None
+
+        # Corregir confusión óptica puntual 0->O / 1->I dentro de palabras puramente alfabéticas en mayúsculas
+        raw_tokens = []
+        for tok in cand.split():
+            t_clean = tok.strip(".,")
+            if not t_clean:
+                continue
+            t_fixed = re.sub(r'(?<=[A-ZÁÉÍÓÚÑÜ])0(?=[A-ZÁÉÍÓÚÑÜ]|$)', 'O', t_clean)
+            t_fixed = re.sub(r'(?<=[A-ZÁÉÍÓÚÑÜ])1(?=[A-ZÁÉÍÓÚÑÜ])', 'I', t_fixed)
+            raw_tokens.append(t_fixed)
+
+        cand = ' '.join(raw_tokens)
+        if not (5 <= len(cand) <= 68):
             return None
         if re.search(r'\d', cand):
             return None
         if cls.NOISE_TITULAR_RE.search(cand):
             return None
 
-        tokens = [t.strip(".,") for t in cand.split() if t.strip(".,")]
-        if not (2 <= len(tokens) <= 7):
+        if not (2 <= len(raw_tokens) <= 7):
             return None
-        alpha_words = [t for t in tokens if re.match(r'^[A-ZÁÉÍÓÚÑa-záéíóúñ]{2,}$', t)]
+        token_re = re.compile(r"^[A-ZÁÉÍÓÚÑÜa-záéíóúñü]+(?:['’-][A-ZÁÉÍÓÚÑÜa-záéíóúñü]+)*$")
+        alpha_words = [t for t in raw_tokens if len(t) >= 2 and token_re.match(t)]
         if len(alpha_words) < 2:
             return None
-        if not all(re.match(r'^[A-ZÁÉÍÓÚÑa-záéíóúñ]{1,25}$', t) for t in tokens):
+        if not all(1 <= len(t) <= 28 and token_re.match(t) for t in raw_tokens):
             return None
         return cand
 
@@ -362,26 +389,29 @@ class AcademicDegreeNER:
         if not text or not isinstance(text, str):
             return None
 
+        name_chars = r"[A-ZÁÉÍÓÚÑÜa-záéíóúñü01'’.\-\s]"
+        border_pre = r"(?:[\|!~«»*_—–•·\s]|\b1\s+)*"
+        border_post = r"(?:\s+1\b|[\|!~«»*_—–•·\s])*"
         delim_lookahead = (
-            r'(?=\n|,|;|\s+(?:titular|portador|natural\s+de|nacid[oa]|venezolan[oa]|paname[ñn][oa]|'
+            r'(?=\n|,|;|\s+(?:titular|portador|identificad[oa]|natural\s+de|nacid[oa]|venezolan[oa]|paname[ñn][oa]|'
             r'mayor\s+de\s+edad|c[eé]dula|c\.?\s*i\.?\b|pasaporte|quien\s+cumpli|ha\s+cumplido|'
             r'cumpli[oó]|habiendo\s+cumplido|por\s+haber|por\s+lo\s+cual|opt[oó]\s+al|aspir[oó]\s+al|'
             r'para\s+optar|el\s*t[ií1]tulo|el\s*t[ií1]tvlo|el\s*grado|$))'
         )
 
         patrones = [
-            # Patrón 1 (Rectoral ULA / UCV / LUZ): "Hace saber: Que (el ciudadano) [NOMBRE]" o "Hago saber: Que [NOMBRE]"
-            rf'(?:[hfl]a[cg][eo]\s+sa[bh]er\s*[:;.]?\s*(?:que\s*[:;.]?\s*)?(?:(?:el|la)\s+ciudadan[oa]\s*[:;.]?\s*)?)\n*([A-ZÁÉÍÓÚÑa-záéíóúñ.\s]{{5,65}}?){delim_lookahead}',
+            # Patrón 1 (Rectoral ULA / UCV / LUZ): "Hace saber: Que (el ciudadano/bachiller) [NOMBRE]"
+            rf'(?:[hfl]a[cg][eo]\s+sa[bh]er\s*[:;.]?\s*\n*(?:que\s*[:;.]?\s*\n*)?(?:(?:el|la)\s+(?:ciudadan[oa]|bachiller)\s*[:;.]?\s*\n*)?)\n*{border_pre}({name_chars}{{5,68}}?){border_post}{delim_lookahead}',
             # Patrón 2 (Concesión directa USM / USMA / privadas): "Hacen constar que / Confiere a / Otorga a [NOMBRE]"
-            rf'(?:hacen\s+constar\s*(?:que)?|certifica(?:n)?\s+que|(?:confiere|contiere|conjiere|otorga)\s+(?!\s*el\s+(?:t[ií1]tulo|grado))(?:a\s+la\s+ciudadana|al\s+ciudadano|a\s+favor\s+de|a|al|a\s+la)?)\s*[:;#-]?\s*\n*([A-ZÁÉÍÓÚÑa-záéíóúñ.\s]{{5,65}}?){delim_lookahead}',
-            # Patrón 3 (Invertido UCV / ULA / UPEL): "el Título de [CARRERA] a / al ciudadano: [NOMBRE]"
-            rf'(?:t[ií1]tulo|grado)\s+(?:de|be)\s*[:#-]?\s*[^\n]{{3,70}}?\s+(?:a\s+la\s+ciudadana|al\s+ciudadano|a\s+favor\s+de|a\s+la|al|a)\s*[:;#-]?\s*\n*([A-ZÁÉÍÓÚÑa-záéíóúñ.\s]{{5,65}}?){delim_lookahead}',
-            # Patrón 4 (Cumplimiento): "Por cuanto (el ciudadano) [NOMBRE] ha cumplido..."
-            rf'por\s+cuanto\s*[:;#-]?\s*\n*(?:(?:el|la|al)\s+ciudadan[oa]\s*[:;#-]?\s*)?([A-ZÁÉÍÓÚÑa-záéíóúñ.\s]{{5,65}}?){delim_lookahead}',
+            rf'(?:hacen\s+constar\s*(?:que)?|hace\s+constar\s*(?:que)?|certifica(?:n)?\s+que|(?:confiere(?:n)?|contiere(?:n)?|conjiere|otorga(?:n)?|reconoce(?:n)?)\s+(?!\s*(?:el|la)\s+(?:t[ií1]tulo|grado|presente\s+t[ií1]tulo))(?:el\s+presente\s+diploma\s+a|a\s+la\s+ciudadana|al\s+ciudadano|al\s+bachiller|a\s+la\s+bachiller|a\s+favor\s+de|a\s+la|al|a)?)\s*[:;#-]?\s*\n*{border_pre}({name_chars}{{5,68}}?){border_post}{delim_lookahead}',
+            # Patrón 3 (Invertido UCV / ULA / UPEL multilínea o continuo): "el Título de\n[CARRERA]\na / al ciudadano:\n[NOMBRE]"
+            rf'(?:t[ií1]tulo|grado|diploma)\s+(?:de|be)\s*[:#-]?\s*(?:[^\n]{{2,80}}\n?){{1,3}}?\s*(?:^|\n|\s)(?:a\s+la\s+ciudadana|al\s+ciudadano|al\s+bachiller|a\s+la\s+bachiller|a\s+favor\s+de|otorgado\s+a|a\s+la|al|a)\s*[:;#-]?\s*\n*{border_pre}({name_chars}{{5,68}}?){border_post}{delim_lookahead}',
+            # Patrón 4 (Cumplimiento): "Por cuanto (el ciudadano/bachiller) [NOMBRE] ha cumplido..."
+            rf'por\s+cuanto\s*[:;#-]?\s*\n*(?:(?:el|la|al)\s+(?:ciudadan[oa]|bachiller)\s*[:;#-]?\s*\n*)?{border_pre}({name_chars}{{5,68}}?){border_post}{delim_lookahead}',
             # Patrón 5 (Anclaje inverso antes de Cédula / datos biográficos del graduando)
-            r'(?:^|\n|:\s*|que\s+)([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑa-záéíóúñ.\s]{4,60}?)\s*(?:,\s*(?:venezolan[oa]|natural\s+de\s+[^,\n]{2,40}|nacid[oa]\s+[^,\n]{2,40}|mayor\s+de\s+edad)\s*)*[,\s]+(?:titular\s+de\s+la\s+c[eé]dula|portador(?:a)?\s+de\s+la\s+c[eé]dula|c[eé]dula\s+de\s+identidad|c\.?\s*i\.?\s*(?:n[°ºo.]*)?\s*[vVeE\d])',
+            rf'(?:^|\n|:\s*|que\s+)([A-ZÁÉÍÓÚÑÜ]{name_chars}{{4,64}}?)\s*(?:,\s*(?:venezolan[oa]|natural\s+de\s+[^,\n]{{2,40}}|nacid[oa]\s+[^,\n]{{2,40}}|mayor\s+de\s+edad)\s*)*[,\s]+(?:titular\s+de\s+la\s+c[eé]dula|portador(?:a)?\s+de\s+la\s+c[eé]dula|identificad[oa]\s+con|c[eé]dula\s+de\s+identidad|c\.?\s*i\.?\s*(?:n[°ºo.]*|nro\.?)?\s*[:#-]?\s*[vVeEpP\d])',
             # Patrón 6 (Etiqueta explícita)
-            r'(?:graduand[oa]|egresad[oa]|otorgado\s+a|nombre\s+y\s+apellido[s]?|nombre\s+completo|titular\s*[:#-])\s*[:#-]?\s*(?!de\s+la\s+c[eé]dula)([A-ZÁÉÍÓÚÑa-záéíóúñ.\s]{5,60}?)(?=\n|,|;|$)'
+            rf'(?:graduand[oa]|egresad[oa]|otorgado\s+a|conferido\s+a|nombre\s+y\s+apellido[s]?|nombre\s+completo|ciudadan[oa]\s*[:#-]|bachiller\s*[:#-]|titular\s*[:#-])\s*[:#-]?\s*(?!de\s+la\s+c[eé]dula)({name_chars}{{5,64}}?)(?=\n|,|;|$)'
         ]
 
         for pat in patrones:
@@ -393,26 +423,26 @@ class AcademicDegreeNER:
         # Patrón 7: Anclaje por proximidad de línea inmediatamente anterior a Cédula / "natural de" / "ha cumplido"
         raw_lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
         anchor_re = re.compile(
-            r'(?:titular\s+de\s+la\s+c[eé]dula|portador(?:a)?\s+de\s+la\s+c[eé]dula|c[eé]dula\s+de\s+identidad|'
-            r'\b[vVeE][-\s]?\d{1,2}\.?\d{3}\.?\d{3}\b|\b[vVeE]\d{7,8}\b|natural\s+de\s+[a-záéíóúñ]|'
-            r'ha\s+cumplido\s+con\s+todos\s+los\s+requisitos|cumpli[oó]\s+con\s+todos\s+los\s+requisitos)',
+            r'(?:titular\s+de\s+la\s+c[eé]dula|portador(?:a)?\s+de\s+la\s+c[eé]dula|identificad[oa]\s+con|'
+            r'c[eé]dula\s+de\s+identidad|c\.?\s*i\.?\s*(?:n[°ºo.]*|nro\.?)?\s*[:#-]?\s*[vVeE\d]|'
+            r'\b[vVeE]\s*[-.]?\s*\d{1,2}[.,\s]?\d{3}[.,\s]?\d{3}\b|\b[vVeE]\s*[-.]?\s*\d{7,8}\b|'
+            r'natural\s+de\s+[a-záéíóúñ]|ha\s+cumplido\s+con\s+todos\s+los\s+requisitos|'
+            r'cumpli[oó]\s+con\s+todos\s+los\s+requisitos)',
             re.IGNORECASE
         )
         for idx, ln in enumerate(raw_lines):
             if anchor_re.search(ln):
-                # Intentar extraer de la misma línea antes del ancla
                 prefix_part = anchor_re.split(ln, maxsplit=1)[0]
                 same_line_cand = cls._clean_person_name(prefix_part)
                 if same_line_cand:
                     return same_line_cand
-                # Intentar en las 1-2 líneas inmediatamente superiores
                 for back in (1, 2):
                     if idx - back >= 0:
                         prev_cand = cls._clean_person_name(raw_lines[idx - back])
                         if prev_cand:
                             return prev_cand
 
-        # Patrón 8: Escaneo de línea autónoma en el cuerpo central (excluyendo el bloque final de firmas de autoridades)
+        # Patrón 8: Escaneo de línea autónoma en el cuerpo central (excluyendo encabezados y bloque final de firmas)
         closing_re = re.compile(
             r'(?:en\s+fe\s+de\s+lo\s+cual|dado,\s*(?:firmado|sellado)|dado\s+en\s+|firmado\s+en\s+|'
             r't[oó]mese\s+raz[oó]n|qued[oó]\s+registrado)',
@@ -642,28 +672,104 @@ class AcademicDegreeNER:
 
         return base + sub_val if (base > 0 and sub_val > 0) else (base if base > 0 else None)
 
+    @staticmethod
+    def _normalize_cedula_digits(raw_num: str) -> str:
+        """Corrige confusiones ópticas comunes (O->0, I/l->1, S->5 si está rodeado de dígitos) en bloques numéricos de cédula."""
+        out = []
+        for ch in raw_num:
+            if ch in ('O', 'o'):
+                out.append('0')
+            elif ch in ('I', 'l', '|'):
+                out.append('1')
+            else:
+                out.append(ch)
+        return ''.join(out)
+
+    @classmethod
+    def _format_ven_cedula(cls, prefix: str, digits_raw: str, keep_compact: bool = False) -> Optional[str]:
+        fixed = cls._normalize_cedula_digits(digits_raw)
+        only_digits = re.sub(r'\D', '', fixed)
+        if not (5 <= len(only_digits) <= 9):
+            return None
+        pref = (prefix or 'V').upper()
+        if pref not in ('V', 'E', 'P'):
+            pref = 'V'
+        if keep_compact:
+            return f"{pref}{only_digits}"
+        if len(only_digits) == 8:
+            return f"{pref}-{only_digits[:2]}.{only_digits[2:5]}.{only_digits[5:]}"
+        if len(only_digits) == 7:
+            return f"{pref}-{only_digits[:1]}.{only_digits[1:4]}.{only_digits[4:]}"
+        if len(only_digits) == 6:
+            return f"{pref}-{only_digits[:3]}.{only_digits[3:]}"
+        return f"{pref}-{only_digits}"
+
     @classmethod
     def extract_cedula(cls, text: str) -> Optional[str]:
         """
-        Extrae la cédula de identidad si figura en el documento o notas marginales.
+        Extrae la cédula de identidad o documento de identidad si figura en el cuerpo o notas marginales.
+        Soporta prefijos con espacios/guiones ('V - 28.315.101', 'V- 23.916.908'), formato compacto ('V20797183'),
+        etiquetas sin letra ('Cédula de Identidad N° 28.315.101', 'C.I. Nº: 20.797.183') e identificaciones internacionales ('8-66-581').
         """
-        # Formato venezolano: V-12.345.678 o V12345678 o E-12.345.678
-        m_ven = re.search(r'\b([VvEe][-\s]?\d{1,2}\.?\d{3}\.?\d{3})\b', text)
+        if not text or not isinstance(text, str):
+            return None
+
+        # 1. Formato venezolano compacto explícito sin separadores: V20797183 / E82345678
+        m_compact = re.search(r'\b([VvEe])(\d{6,9})\b', text)
+        if m_compact:
+            return f"{m_compact.group(1).upper()}{m_compact.group(2)}"
+
+        # 2. Formato venezolano explícito con puntos/comas/espacios/guiones y tolerancia a O->0, I/l->1
+        m_ven = re.search(
+            r'\b([VvEe])\s*[-.:]?\s*([0-9OIl]{1,2}[.,\s][0-9OIl]{3}[.,\s][0-9OIl]{3}|[0-9OIl]{6,9})\b',
+            text
+        )
         if m_ven:
-            return m_ven.group(1).upper().replace(" ", "")
+            formatted = cls._format_ven_cedula(m_ven.group(1), m_ven.group(2), keep_compact=False)
+            if formatted:
+                return formatted
 
-        # Formato con etiqueta: Cédula / C.I. 8-66-581
-        m_lbl = re.search(r'\b(?:c[eé]dula|c\.?\s*i\.?|identidad|pasaporte)\b\s*[:#-]?\s*([A-Za-z0-9\.\-]+)', text, re.IGNORECASE)
-        if m_lbl:
-            val = m_lbl.group(1).upper().strip()
-            # Asegurar que tenga al menos un dígito para no capturar palabras accidentales
-            if any(char.isdigit() for char in val):
-                return val
-
-        # Formato internacional numérico común: 8-66-581
+        # 3. Formato internacional con guiones (ej. Panamá: 8-66-581, 8-888-1234)
         m_int = re.search(r'\b(\d{1,2}-\d{2,4}-\d{3,5})\b', text)
         if m_int:
             return m_int.group(1)
+
+        # 4. Formato con etiqueta explícita ("Cédula de Identidad N° 28.315.101", "C.I. Nro: 20.797.183", "portador de la cédula 19456789")
+        m_lbl = re.search(
+            r'(?:c[eé]dula(?:\s+de\s+identidad)?|documento\s+de\s+identidad|c\.?\s*i\.?)\s*'
+            r'(?:personal\s*)?(?:de\s+identidad\s*)?(?:n[°ºo.]*|nro\.?|n[uú]mero|#)?\s*[:#\-.,]?\s*'
+            r'([VvEePp]?\s*[-.]?\s*[0-9OIl]{1,3}(?:[.,\s][0-9OIl]{3}){1,2}|[VvEePp]?\s*[-.]?\s*[0-9OIl]{6,9}|[A-Za-z]{1,3}[-\s]?\d{5,9}|\d{1,2}-\d{2,4}-\d{3,5})',
+            text,
+            re.IGNORECASE
+        )
+        if m_lbl:
+            raw_val = m_lbl.group(1).strip()
+            if re.match(r'^\d{1,2}-\d{2,4}-\d{3,5}$', raw_val):
+                return raw_val
+            pref_m = re.match(r'^([VvEePp])\s*[-.]?\s*(.+)$', raw_val)
+            if pref_m:
+                formatted = cls._format_ven_cedula(pref_m.group(1), pref_m.group(2), keep_compact=False)
+                if formatted:
+                    return formatted
+            # Si es puramente numérico (con puntos/espacios) tras etiqueta Cédula/C.I., normalizar como V-XX.XXX.XXX
+            digits_candidate = cls._normalize_cedula_digits(raw_val)
+            only_d = re.sub(r'\D', '', digits_candidate)
+            if 6 <= len(only_d) <= 9:
+                formatted = cls._format_ven_cedula('V', digits_candidate, keep_compact=False)
+                if formatted:
+                    return formatted
+            if any(ch.isdigit() for ch in raw_val):
+                return re.sub(r'\s+', '', raw_val.upper())
+
+        # 5. Pasaporte explícito
+        m_pass = re.search(r'\bpasaporte\s*(?:n[°ºo.]*|nro\.?)?\s*[:#-]?\s*([A-Z0-9\-]{6,14})\b', text, re.IGNORECASE)
+        if m_pass and any(ch.isdigit() for ch in m_pass.group(1)):
+            return m_pass.group(1).upper()
+
+        # 6. Fallback de nota marginal: patrón numérico exacto de cédula venezolana con puntos de miles (XX.XXX.XXX o X.XXX.XXX)
+        m_dots = re.search(r'\b([1-9]\d?\.\d{3}\.\d{3})\b', text)
+        if m_dots:
+            return f"V-{m_dots.group(1)}"
 
         return None
 
@@ -896,6 +1002,30 @@ class USMOcrService:
                     pass
 
             extracted_fields = AcademicDegreeNER.extract_all(full_text)
+
+            # Pase 3 (ROI Central CLAHE suave sin binarización agresiva) si falta el nombre o la cédula
+            if not extracted_fields.get("titular") or not extracted_fields.get("cedula"):
+                try:
+                    h_img, w_img = image_cv.shape[:2]
+                    roi = image_cv[int(h_img * 0.16):int(h_img * 0.86), int(w_img * 0.04):int(w_img * 0.96)]
+                    gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) if len(roi.shape) == 3 else roi.copy()
+                    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+                    soft_roi = clahe.apply(gray_roi)
+                    roi_text = pytesseract.image_to_string(soft_roi, config=f"--psm 6 -l {body_lang}").strip()
+                    if roi_text:
+                        full_text = f"{full_text}\n{roi_text}".strip()
+                        roi_fields = AcademicDegreeNER.extract_all(roi_text)
+                        for k_f, v_f in roi_fields.items():
+                            if v_f and not extracted_fields.get(k_f):
+                                extracted_fields[k_f] = v_f
+                        # Re-evaluar sobre el texto combinado por si el ancla quedó entre líneas
+                        if not extracted_fields.get("titular") or not extracted_fields.get("cedula"):
+                            merged_check = AcademicDegreeNER.extract_all(full_text)
+                            for k_f in ("titular", "cedula"):
+                                if merged_check.get(k_f) and not extracted_fields.get(k_f):
+                                    extracted_fields[k_f] = merged_check[k_f]
+                except Exception:
+                    pass
 
             return {
                 "engine": "tesseract_fraktur_hybrid" if has_frk else "tesseract_standard",

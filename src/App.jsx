@@ -351,21 +351,30 @@ function App() {
 
 
   if (verifyHash) {
-
     return (
-
-      <div className="app-layout">
-
-        <div className="main-content" style={{ width: '100%', margin: '0 auto', maxWidth: '800px', padding: '2rem' }}>
-
+      <div className="app-layout" style={{ minHeight: '100vh', background: 'var(--surface-canvas)' }}>
+        <div className="main-content" style={{ width: '100%', margin: '0 auto', maxWidth: '1040px', padding: '1.75rem 1.5rem 3rem 1.5rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.25rem', paddingBottom: '0.9rem', borderBottom: '1px solid var(--border)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+              <span style={{ fontFamily: 'var(--font-serif)', fontSize: '1.15rem', color: 'var(--color-ink-black)' }}>
+                Universidad Santa María · Verificación Pública Blockchain
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                window.location.href = window.location.pathname || '/';
+              }}
+              style={{ padding: '0.45rem 0.95rem', fontSize: '0.82rem' }}
+            >
+              ← Ir al Portal Principal
+            </button>
+          </div>
           <BlockchainVerifier initialHash={verifyHash} />
-
         </div>
-
       </div>
-
     );
-
   }
 
 

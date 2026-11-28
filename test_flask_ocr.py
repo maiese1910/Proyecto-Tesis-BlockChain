@@ -114,12 +114,83 @@ def test_endpoints():
     assert ula_fields["fecha"]["value"] == "15/07/2025"
 
     # 6. Probar que si un texto ilegible no contiene nombre, NUNCA se inventa un nombre falso
-    noisy_no_name = "Universidad de Los Andes ... Licenciado en Educación ... 03/01/2003"
+    noisy_no_name = "Universidad de Los Andes ... Licenciado en Educación ... ESTUDIOS INTERNACIONALES ... 03/01/2003"
     res_noisy = client_main.post("/ocr/extract", json={"raw_text": noisy_no_name})
     assert res_noisy.status_code == 200
     assert res_noisy.get_json()["fields"]["nombre_completo"]["value"] is None
 
-    print("\n>>> TODOS LOS TESTS DE FLASK Y OCR (PANAMÁ, USM Y ULA) PASARON CON ÉXITO AL 100% <<<")
+    # 7. Probar casos complejos de Cédulas (sin V-, con espacios V - XX.XXX.XXX, errores ópticos O/l) y Nombres (multilínea, bordes, apóstrofes)
+    ucv_multiline_text = """
+    República Bolivariana de Venezuela
+    Universidad Central de Venezuela
+    Confiere el Título de
+    LICENCIADO EN ESTUDIOS INTERNACIONALES
+    a la ciudadana:
+    | 1 GABRIELA SOFÍA D'ALESSANDRO PÉREZ-GÓMEZ |
+    Titular de la Cédula de Identidad N° 28.315.101
+    Dado en Caracas a los diez días del mes de noviembre de dos mil veinticinco
+    """
+    res_ucv = client_main.post("/ocr/extract", json={"raw_text": ucv_multiline_text})
+    assert res_ucv.status_code == 200
+    f_ucv = res_ucv.get_json()["fields"]
+    assert f_ucv["nombre_completo"]["value"] == "GABRIELA SOFÍA D'ALESSANDRO PÉREZ-GÓMEZ", f_ucv["nombre_completo"]
+    assert f_ucv["cedula"]["value"] == "V-28.315.101", f_ucv["cedula"]
+    assert f_ucv["fecha"]["value"] == "10/11/2025", f_ucv["fecha"]
+
+    ocr_typo_text = """
+    Universidad de Carabobo
+    Hago saber: Que MAUR0 DAN1EL FERREIRA
+    C.I. Nro: V - 2O.797.l83
+    optó al Título de Abogado
+    """
+    res_typo = client_main.post("/ocr/extract", json={"raw_text": ocr_typo_text})
+    assert res_typo.status_code == 200
+    f_typo = res_typo.get_json()["fields"]
+    assert f_typo["nombre_completo"]["value"] == "MAURO DANIEL FERREIRA", f_typo["nombre_completo"]
+    assert f_typo["cedula"]["value"] == "V-20.797.183", f_typo["cedula"]
+
+    # 8. Probar registro, verificación multi-llave (hash, pubHash, fileHash, solicitudCode) y prueba criptográfica ?v= (cold start)
+    test_doc_hash = "0x99887766554433221100AABBCCDDEEFF99887766554433221100AABBCCDDEEFF"
+    test_pub_hash = "0x11223344556677889900FFEEDDCCBBAA11223344556677889900FFEEDDCCBBAA"
+    test_file_hash = "0xAABBCCDDEEFF00112233445566778899AABBCCDDEEFF00112233445566778899"
+    res_reg = client_main.post("/blockchain/register", json={
+        "hash": test_doc_hash,
+        "pubHash": test_pub_hash,
+        "fileHash": test_file_hash,
+        "ownerName": "GABRIELA SOFÍA D'ALESSANDRO",
+        "cedula": "V-28.315.101",
+        "documentType": "Licenciado en Estudios Internacionales — UCV",
+        "solicitudCode": "GTU-2026-UCV-7777",
+        "pubCode": "PUB-2026-SAREN-7777"
+    })
+    assert res_reg.status_code == 200
+    reg_json = res_reg.get_json()
+    assert reg_json["success"] is True
+    proof_token = reg_json.get("verificationProof")
+    assert proof_token and "." in proof_token
+
+    for lookup_key in (test_doc_hash, test_pub_hash, test_file_hash, "GTU-2026-UCV-7777", "PUB-2026-SAREN-7777"):
+        v_res = client_main.get(f"/blockchain/verify/{lookup_key}")
+        assert v_res.status_code == 200
+        v_data = v_res.get_json()
+        assert v_data["exists"] is True, f"Fallo verificando {lookup_key}: {v_data}"
+        assert v_data["ownerName"] == "GABRIELA SOFÍA D'ALESSANDRO"
+
+    # Verificar que el hash del laboratorio de efecto avalancha también existe
+    avalanche_res = client_main.get(f"/blockchain/verify/0x{main.BASELINE_AVALANCHE_HASH}")
+    assert avalanche_res.status_code == 200
+    assert avalanche_res.get_json()["exists"] is True
+
+    # Simular cold-start serverless (borrar de memoria y cache temporal) y verificar vía firma HMAC ?v=
+    main._records_memory = [r for r in main._records_memory if r.get("hash") != test_doc_hash]
+    main._save_records_cache()
+    cold_res = client_main.get(f"/blockchain/verify/{test_doc_hash}?v={proof_token}")
+    assert cold_res.status_code == 200
+    cold_data = cold_res.get_json()
+    assert cold_data["exists"] is True
+    assert cold_data["ownerName"] == "GABRIELA SOFÍA D'ALESSANDRO"
+
+    print("\n>>> TODOS LOS TESTS DE FLASK, OCR Y VERIFICACIÓN DE HASHES PASARON CON ÉXITO AL 100% <<<")
 
 if __name__ == "__main__":
     test_endpoints()
