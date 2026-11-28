@@ -531,15 +531,18 @@ class _LazyWeb3Proxy:
 w3 = _LazyWeb3Proxy()
 
 
+DEFAULT_DEPLOYED_SEPOLIA_CONTRACT = "0x6757261B438bd140F15C602fA0148092BAae7733"
 CONTRACT_CACHE_FILE = os.path.join(tempfile.gettempdir(), "usm_contract_address.txt")
 
 def get_current_contract_address() -> str:
-    raw = None
-    if os.path.exists(CONTRACT_CACHE_FILE):
+    raw = CONTRACT_ADDRESS or os.getenv("CONTRACT_ADDRESS")
+    if raw and raw.strip() in ("", "0x0000000000000000000000000000000000000000", "0x1234567890123456789012345678901234567890"):
+        raw = None
+    if not raw and os.path.exists(CONTRACT_CACHE_FILE):
         try:
             with open(CONTRACT_CACHE_FILE, "r", encoding="utf-8") as f:
                 addr = f.read().strip()
-                if addr.startswith("0x") and len(addr) == 42:
+                if addr.startswith("0x") and len(addr) == 42 and addr != "0x1234567890123456789012345678901234567890":
                     raw = addr
         except Exception:
             pass
@@ -548,7 +551,7 @@ def get_current_contract_address() -> str:
             res_cfg = supabase.table("audit_logs").select("message").ilike("message", "%[CONTRACT_ADDR]%").order("created_at", desc=True).limit(1).execute()
             if res_cfg.data and len(res_cfg.data) > 0:
                 m_addr = re.search(r'(0x[0-9a-fA-F]{40})', str(res_cfg.data[0].get("message") or ""))
-                if m_addr:
+                if m_addr and m_addr.group(1) != "0x1234567890123456789012345678901234567890":
                     raw = m_addr.group(1)
                     try:
                         with open(CONTRACT_CACHE_FILE, "w", encoding="utf-8") as f:
@@ -558,7 +561,7 @@ def get_current_contract_address() -> str:
         except Exception:
             pass
     if not raw:
-        raw = CONTRACT_ADDRESS or os.getenv("CONTRACT_ADDRESS") or "0x1234567890123456789012345678901234567890"
+        raw = DEFAULT_DEPLOYED_SEPOLIA_CONTRACT
     norm = sepolia_checksum_address(raw) if HAS_SEPOLIA_CLIENT else raw
     return norm or raw
 
@@ -606,10 +609,11 @@ def send_register_transaction_detailed(doc_hash, owner, cedula, doc_type) -> dic
     Firma (EIP-1559) y transmite una transacción REAL a Ethereum Sepolia Testnet
     usando el cliente pure-Python sin dependencias pesadas (compatible con Vercel Serverless).
     """
+    active_pk = os.getenv("WALLET_PRIVATE_KEY") or WALLET_PRIVATE_KEY or ""
     if sepolia_client is not None:
         return sepolia_client.send_register_document(
             get_current_contract_address(),
-            WALLET_PRIVATE_KEY or "",
+            active_pk,
             doc_hash,
             owner,
             cedula,
@@ -2712,12 +2716,15 @@ def register_blockchain_document():
     else:
         _records_memory.insert(0, new_rec)
 
-    # Si el servidor tiene contrato desplegado + wallet custodial con Sepolia ETH, anclar automáticamente on-chain
+    # Si el servidor dispone de WALLET_PRIVATE_KEY institucional con Sepolia ETH, anclar automáticamente en 2° plano (0 clic, sin MetaMask)
+    active_priv_key = os.getenv("WALLET_PRIVATE_KEY") or WALLET_PRIVATE_KEY or ""
     if not is_plausible_tx_hash(new_rec.get("tx_hash"), new_rec["hash"]) and sepolia_client is not None:
         try:
             c_addr = get_current_contract_address()
-            if c_addr and c_addr != "0x1234567890123456789012345678901234567890" and WALLET_PRIVATE_KEY and len(WALLET_PRIVATE_KEY.replace("0x", "").strip()) == 64:
-                tx_auto = send_register_transaction_detailed(
+            if c_addr and c_addr != "0x1234567890123456789012345678901234567890" and len(active_priv_key.replace("0x", "").strip()) == 64:
+                tx_auto = sepolia_client.send_register_document(
+                    c_addr,
+                    active_priv_key,
                     new_rec["hash"],
                     new_rec["owner_name"],
                     new_rec["cedula"],
@@ -3014,7 +3021,7 @@ def blockchain_status_diagnostics():
             "readyForCustodialAnchoring": False,
             "issues": ["Cliente RPC Sepolia no inicializado."],
         }), 200
-    diag = sepolia_client.get_full_diagnostics(get_current_contract_address(), WALLET_PRIVATE_KEY)
+    diag = sepolia_client.get_full_diagnostics(get_current_contract_address(), os.getenv("WALLET_PRIVATE_KEY") or WALLET_PRIVATE_KEY)
     return jsonify(diag), 200
 
 

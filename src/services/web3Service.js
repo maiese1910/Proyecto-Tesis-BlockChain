@@ -62,14 +62,16 @@ export const isPlausibleTxHash = (txHash, docHash = null) => {
   return true;
 };
 
+export const DEFAULT_DEPLOYED_CONTRACT_ADDRESS = '0x6757261B438bd140F15C602fA0148092BAae7733';
+
 export const getContractAddress = () => {
+  const fromEnv = normalizeAddress(import.meta.env.VITE_CONTRACT_ADDRESS);
+  if (fromEnv && !isPlaceholderAddress(fromEnv)) return fromEnv;
   if (typeof window !== 'undefined') {
     const local = normalizeAddress(localStorage.getItem('usm_contract_address'));
     if (local && !isPlaceholderAddress(local)) return local;
   }
-  const fromEnv = normalizeAddress(import.meta.env.VITE_CONTRACT_ADDRESS);
-  if (fromEnv && !isPlaceholderAddress(fromEnv)) return fromEnv;
-  return '0x1234567890123456789012345678901234567890';
+  return DEFAULT_DEPLOYED_CONTRACT_ADDRESS;
 };
 
 export const setContractAddress = (address) => {

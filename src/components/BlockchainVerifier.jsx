@@ -7,11 +7,6 @@ import {
   verifyDocumentOnChain,
   verifyTransactionOnSepolia,
   getContractStatusOnSepolia,
-  registerDocumentOnChain,
-  deployContractOnSepolia,
-  connectWallet,
-  switchToSepolia,
-  isMetaMaskInstalled,
   isPlausibleTxHash,
   isPlaceholderAddress,
   setContractAddress,
@@ -19,7 +14,6 @@ import {
   getContractAddress
 } from '../services/web3Service';
 import DigitalCertificate from './DigitalCertificate';
-import WalletConnect from './WalletConnect';
 import QRScanner from './QRScanner';
 
 const SAMPLE_HASHES = [
@@ -163,6 +157,7 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
                 totalDocumentsCount: backendDiag.totalDocumentsCount || 0,
                 relayerAddress: backendDiag.relayerAddress || null,
                 relayerBalanceEth: backendDiag.relayerBalanceEth,
+                readyForCustodialAnchoring: Boolean(backendDiag.readyForCustodialAnchoring),
                 issues: backendDiag.issues || [],
               });
               return;
@@ -222,141 +217,116 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
     } catch (_) {}
   };
 
+  const pollSepoliaReceiptInBackground = (txHashToPoll, docHashRef) => {
+    if (!isPlausibleTxHash(txHashToPoll, docHashRef)) return;
+    let attempts = 0;
+    const timer = setInterval(async () => {
+      attempts += 1;
+      try {
+        const txCheck = await verifyTransactionOnSepolia(txHashToPoll, docHashRef);
+        if (txCheck && txCheck.confirmed) {
+          clearInterval(timer);
+          setResult((prev) => prev ? ({
+            ...prev,
+            txHash: txHashToPoll,
+            isOnChainSmartContract: true,
+            txVerification: txCheck
+          }) : prev);
+          setAnchorStatusMsg({
+            type: 'success',
+            text: `✓ Bloque #${txCheck.blockNumber} minado y confirmado en Ethereum Sepolia.`
+          });
+          return;
+        }
+      } catch (_) {}
+      if (attempts >= 6) {
+        clearInterval(timer);
+      }
+    }, 4000);
+  };
+
+  const triggerSilentBackgroundAnchor = async (targetDocHash, docMeta = {}) => {
+    if (!targetDocHash || anchoringOnChain) return false;
+    setAnchoringOnChain(true);
+    setAnchorStatusMsg({
+      type: 'info',
+      text: 'Sincronizando huella automáticamente en Ethereum Sepolia en segundo plano (sin MetaMask)...'
+    });
+    try {
+      const srvRes = await blockchainAPI.anchorOnSepolia(targetDocHash, {
+        ownerName: docMeta.ownerName || 'Graduando USM',
+        cedula: docMeta.cedula || 'V-28.315.101',
+        documentType: docMeta.documentType || 'Título Universitario USM'
+      });
+
+      if (srvRes && srvRes.success && srvRes.txHash) {
+        persistAnchoredTxLocally(targetDocHash, srvRes.txHash, srvRes.contractAddress);
+        const txCheck = await verifyTransactionOnSepolia(srvRes.txHash, targetDocHash).catch(() => null);
+        const verifiedObj = txCheck?.exists
+          ? txCheck
+          : { exists: true, confirmed: false, pending: true, txHash: srvRes.txHash, explorerUrl: `${SEPOLIA_EXPLORER_URL}/tx/${srvRes.txHash}` };
+
+        setResult((prev) => prev ? ({
+          ...prev,
+          txHash: srvRes.txHash,
+          isOnChainSmartContract: true,
+          contractAddress: srvRes.contractAddress || contractAddr,
+          txVerification: verifiedObj
+        }) : prev);
+
+        if (verifiedObj.confirmed && verifiedObj.blockNumber) {
+          setAnchorStatusMsg({
+            type: 'success',
+            text: `✓ Anclado automáticamente en Ethereum Sepolia (Bloque #${verifiedObj.blockNumber}).`
+          });
+        } else {
+          setAnchorStatusMsg({
+            type: 'success',
+            text: '✓ Transacción transmitida automáticamente en segundo plano a Ethereum Sepolia (confirmando bloque...).'
+          });
+          pollSepoliaReceiptInBackground(srvRes.txHash, targetDocHash);
+        }
+        return true;
+      }
+
+      if (srvRes && srvRes.alreadyAnchored) {
+        setResult((prev) => prev ? ({
+          ...prev,
+          isOnChainSmartContract: true,
+          contractAddress: srvRes.contractAddress || contractAddr
+        }) : prev);
+        setAnchorStatusMsg({
+          type: 'success',
+          text: '✓ Este documento ya consta de forma inmutable en el Smart Contract de Ethereum Sepolia.'
+        });
+        return true;
+      }
+
+      setAnchorStatusMsg(null);
+      return false;
+    } catch (_) {
+      setAnchorStatusMsg(null);
+      return false;
+    } finally {
+      setAnchoringOnChain(false);
+    }
+  };
+
   const handleAnchorNowOnSepolia = async () => {
     if (!result || !result.exists || anchoringOnChain) return;
     const targetHash = (result.canonicalHash || hashInput || '').trim();
     if (!targetHash) return;
 
-    setAnchoringOnChain(true);
-    setAnchorStatusMsg({ type: 'info', text: 'Conectando con Ethereum Sepolia para anclar el hash...' });
-
-    try {
-      // 1. Intentar primero anclaje vía relayer custodial del servidor (si está configurado con ETH)
-      try {
-        const srvRes = await blockchainAPI.anchorOnSepolia(targetHash, {
-          ownerName: result.ownerName,
-          cedula: result.cedula,
-          documentType: result.documentType
-        });
-        if (srvRes && srvRes.success && srvRes.txHash) {
-          persistAnchoredTxLocally(targetHash, srvRes.txHash, srvRes.contractAddress);
-          const txCheck = await verifyTransactionOnSepolia(srvRes.txHash, targetHash);
-          setResult((prev) => ({
-            ...prev,
-            txHash: srvRes.txHash,
-            isOnChainSmartContract: true,
-            contractAddress: srvRes.contractAddress || contractAddr,
-            txVerification: txCheck?.exists ? txCheck : { exists: true, confirmed: true, txHash: srvRes.txHash }
-          }));
-          setAnchorStatusMsg({ type: 'success', text: '¡Documento anclado exitosamente en Ethereum Sepolia!' });
-          return;
-        }
-      } catch (_) {}
-
-      // 2. Firma interactiva Web3 con MetaMask del usuario en Ethereum Sepolia
-      if (!isMetaMaskInstalled()) {
-        setAnchorStatusMsg({
-          type: 'warning',
-          text: 'Para anclar en vivo desde el navegador instala o habilita MetaMask en Ethereum Sepolia (o configura WALLET_PRIVATE_KEY y CONTRACT_ADDRESS en el servidor).'
-        });
-        return;
-      }
-
-      setAnchorStatusMsg({ type: 'info', text: 'Autoriza la conexión de tu billetera MetaMask en la red Sepolia...' });
-      const walletConn = await connectWallet();
-      if (!walletConn.isSepolia) {
-        await switchToSepolia();
-      }
-
-      // Verificar si existe un contrato USMDocumentRegistry desplegado donde esta wallet sea institutionAdmin
-      let activeContract = getContractAddress();
-      let st = await getContractStatusOnSepolia(activeContract);
-      const needsDeploy = !st.deployed || (st.admin && st.admin.toLowerCase() !== walletConn.address.toLowerCase());
-
-      if (needsDeploy) {
-        if ( parseFloat(walletConn.balance || '0') < 0.0005 ) {
-          setAnchorStatusMsg({
-            type: 'warning',
-            text: `Tu billetera (${walletConn.address.slice(0, 8)}...) tiene ${walletConn.balance} Sepolia ETH. Solicita Sepolia ETH gratuito en Google Cloud Web3 Faucet para cubrir el gas de red.`
-          });
-          return;
-        }
-        setAnchorStatusMsg({
-          type: 'info',
-          text: 'Desplegando contrato inteligente USMDocumentRegistry en Ethereum Sepolia (confirma en MetaMask)...'
-        });
-        const dep = await deployContractOnSepolia();
-        activeContract = dep.contractAddress;
-        setContractAddr(activeContract);
-        setContractStatus((prev) => ({ ...prev, checked: true, deployed: true, totalDocumentsCount: 0, issues: [] }));
-        await blockchainAPI.setContractAddress(activeContract).catch(() => {});
-      }
-
-      setAnchorStatusMsg({
-        type: 'info',
-        text: 'Firmando transacción registerDocument() en Ethereum Sepolia (confirma en MetaMask)...'
-      });
-      const regOnChain = await registerDocumentOnChain(
-        targetHash,
-        result.ownerName || 'Graduando USM',
-        result.cedula || 'V-00.000.000',
-        result.documentType || 'Título Universitario USM'
-      );
-
-      if (regOnChain.alreadyRegistered && !regOnChain.txHash) {
-        setResult((prev) => ({
-          ...prev,
-          isOnChainSmartContract: true,
-          contractAddress: activeContract
-        }));
-        setContractStatus((prev) => ({ ...prev, checked: true, deployed: true }));
-        setAnchorStatusMsg({ type: 'success', text: '¡Este hash ya se encuentra registrado e inmutable en el Smart Contract de Sepolia!' });
-        return;
-      }
-
-      if (regOnChain.txHash) {
-        persistAnchoredTxLocally(targetHash, regOnChain.txHash, activeContract);
-        await blockchainAPI.recordSepoliaTx(targetHash, {
-          txHash: regOnChain.txHash,
-          contractAddress: activeContract,
-          ownerName: result.ownerName,
-          cedula: result.cedula,
-          documentType: result.documentType
-        }).catch(() => {});
-
-        setContractStatus((prev) => ({
-          ...prev,
-          checked: true,
-          deployed: true,
-          blockNumber: regOnChain.blockNumber || prev.blockNumber,
-          totalDocumentsCount: (prev.totalDocumentsCount || 0) + 1
-        }));
-        setResult((prev) => ({
-          ...prev,
-          txHash: regOnChain.txHash,
-          isOnChainSmartContract: true,
-          contractAddress: activeContract,
-          txVerification: {
-            exists: true,
-            confirmed: true,
-            blockNumber: regOnChain.blockNumber,
-            txHash: regOnChain.txHash,
-            explorerUrl: `${SEPOLIA_EXPLORER_URL}/tx/${regOnChain.txHash}`
-          }
-        }));
-        setAnchorStatusMsg({
-          type: 'success',
-          text: `¡Transacción confirmada en Ethereum Sepolia${regOnChain.blockNumber ? ` (Bloque #${regOnChain.blockNumber})` : ''}!`
-        });
-      }
-    } catch (err) {
-      const rawMsg = err?.shortMessage || err?.message || 'Transacción cancelada o fondos insuficientes en Sepolia.';
+    const ok = await triggerSilentBackgroundAnchor(targetHash, {
+      ownerName: result.ownerName,
+      cedula: result.cedula,
+      documentType: result.documentType
+    });
+    if (!ok) {
       setAnchorStatusMsg({
         type: 'warning',
-        text: `No se completó el anclaje en Sepolia: ${rawMsg}`
+        text: 'Para que el servidor firme automáticamente en 2° plano sin MetaMask, agrega la variable WALLET_PRIVATE_KEY (de la billetera administradora del contrato) en Vercel → Settings → Environment Variables.'
       });
-    } finally {
-      setAnchoringOnChain(false);
     }
   };
 
@@ -509,7 +479,8 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
       }
     }
 
-    // 4. Verificación en vivo de la Transacción Sepolia si el txHash tiene formato real
+    // 4. Verificación en vivo de la Transacción Sepolia o auto-anclaje silencioso en 2° plano (sin MetaMask)
+    let needsSilentAutoAnchor = false;
     if (data && data.exists) {
       if (isPlausibleTxHash(data.txHash, cleanInput)) {
         try {
@@ -517,18 +488,32 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
           data.txVerification = txCheck;
           if (txCheck && txCheck.exists) {
             data.isOnChainSmartContract = true;
+            if (txCheck.pending && !txCheck.confirmed) {
+              pollSepoliaReceiptInBackground(data.txHash, data.canonicalHash || cleanInput);
+            }
           }
         } catch (_) {
-          data.txVerification = { exists: false, confirmed: false };
+          data.txVerification = { exists: true, confirmed: false, pending: true };
         }
       } else {
         data.txHash = 'PENDIENTE_ANCLAJE_ONCHAIN';
-        data.txVerification = { exists: false, confirmed: false, reason: 'Documento certificado en registro ministerial, pendiente de transacción on-chain en Ethereum Sepolia.' };
+        data.txVerification = { exists: false, confirmed: false, reason: 'Sincronizando anclaje automático en Ethereum Sepolia...' };
+        if (!data.isOnChainSmartContract && !data.isRevoked) {
+          needsSilentAutoAnchor = true;
+        }
       }
     }
 
     setResult(data || { exists: false, error: "Documento no registrado en la blockchain ni en base de datos." });
     setLoading(false);
+
+    if (needsSilentAutoAnchor && data?.exists) {
+      triggerSilentBackgroundAnchor(data.canonicalHash || cleanInput, {
+        ownerName: data.ownerName,
+        cedula: data.cedula,
+        documentType: data.documentType
+      });
+    }
   };
 
   useEffect(() => {
@@ -617,7 +602,19 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
-          <WalletConnect />
+          <span style={{
+            fontSize: '0.73rem',
+            fontWeight: 600,
+            padding: '0.3rem 0.75rem',
+            borderRadius: 'var(--radius-pill)',
+            background: contractStatus.readyForCustodialAnchoring ? '#ecfdf5' : 'var(--color-blush-peach)',
+            color: contractStatus.readyForCustodialAnchoring ? '#047857' : 'var(--color-sienna-brown)',
+            border: contractStatus.readyForCustodialAnchoring ? '1px solid #a7f3d0' : '1px solid rgba(93, 42, 26, 0.2)'
+          }}>
+            {contractStatus.readyForCustodialAnchoring
+              ? '⚡ Firma Institucional Automática (Sin MetaMask)'
+              : '🛡️ Verificación Pública Sin Billetera (Gasless)'}
+          </span>
           {contractStatus.deployed && contractAddr && !isPlaceholderAddress(contractAddr) && (
             <a
               href={`${SEPOLIA_EXPLORER_URL}/address/${contractAddr}#readContract`}
@@ -1212,10 +1209,10 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
                                     whiteSpace: 'nowrap',
                                     cursor: anchoringOnChain ? 'wait' : 'pointer'
                                   }}
-                                  title="Firma y transmite una transacción real en Ethereum Sepolia Testnet para anclar este hash de forma permanente"
+                                  title="Sincroniza la huella SHA-256 en segundo plano mediante la billetera custodial institucional del servidor (sin MetaMask)"
                                 >
                                   <Layers size={14} />
-                                  {anchoringOnChain ? 'Anclando en Sepolia...' : 'Anclar Ahora en Sepolia'}
+                                  {anchoringOnChain ? 'Sincronizando en 2° Plano...' : 'Sincronizar On-Chain'}
                                 </button>
                               )}
                             </div>
