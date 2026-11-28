@@ -78,6 +78,7 @@ function App() {
   const [pubInitialData, setPubInitialData] = useState(null);
 
   const [verifyHashInput, setVerifyHashInput] = useState('');
+  const [verifyTrigger, setVerifyTrigger] = useState(0);
 
   const mainContentRef = useRef(null);
 
@@ -311,33 +312,27 @@ function App() {
 
 
   const handleOcrDataExtracted = (extractedFields) => {
-
     const mapped = {};
-
     if (extractedFields.nombre_completo?.value) mapped.nombre_completo = extractedFields.nombre_completo.value;
-
     if (extractedFields.cedula?.value) mapped.cedula = extractedFields.cedula.value;
-
     if (extractedFields.institucion?.value) mapped.institucion = extractedFields.institucion.value;
-
     if (extractedFields.carrera?.value) mapped.tramite = `Registro de Título en ${extractedFields.carrera.value}`;
-
+    if (extractedFields._location?.estado) {
+      mapped.estado = extractedFields._location.estado;
+      mapped.municipio = extractedFields._location.municipio;
+      mapped.sede_taquilla = extractedFields._location.sede_taquilla;
+      mapped.sede_direccion = extractedFields._location.sede_direccion;
+      mapped.sede_horario = extractedFields._location.sede_horario;
+    }
     setPubInitialData(mapped);
-
     setActiveTab('pub');
-
   };
 
-
-
   const handleVerifyHashInApp = (hashToVerify) => {
-
     if (!hashToVerify) return;
-
     setVerifyHashInput(hashToVerify);
-
+    setVerifyTrigger((n) => n + 1);
     setActiveTab('blockchain');
-
   };
 
 
@@ -434,7 +429,7 @@ function App() {
 
       case 'blockchain':
 
-        return <BlockchainVerifier initialHash={verifyHashInput} />;
+        return <BlockchainVerifier initialHash={verifyHashInput} verifyTrigger={verifyTrigger} />;
 
       case 'chat':
 

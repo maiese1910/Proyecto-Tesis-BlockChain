@@ -306,7 +306,7 @@ const PUBPreviewModal = ({ record, onClose, onVerifyHash }) => {
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', border: '2px dashed #cbd5e0', padding: '0.4rem', background: '#f8fafc' }}>
                 <p style={{ fontSize: '0.45rem', color: '#a0aec0', marginBottom: '0.2rem', textAlign: 'center', fontWeight: 'bold' }}>Timbre Fiscal Electrónico (Blockchain)</p>
                 <div style={{ width: '50px', height: '50px', display: 'grid', placeItems: 'center' }}>
-                  <QRCodeSVG value={`${window.location.origin}/?hash=${hash}`} size={50} />
+                  <QRCodeSVG value={`${window.location.origin}/?hash=${encodeURIComponent(hash)}${record.verificationProof ? `&v=${encodeURIComponent(record.verificationProof)}` : ''}`} size={50} />
                 </div>
                 <p style={{ fontSize: '0.35rem', marginTop: '0.2rem', fontFamily: 'monospace' }}>{hash.substring(0, 15)}...</p>
               </div>
@@ -604,7 +604,7 @@ const HistoryPanel = ({ user, onVerifyHash }) => {
           accountNombre: rec.accountNombre || rec.account_nombre,
           accountEmail: rec.accountEmail || rec.account_email,
           document_type: rec.documentType || rec.document_type,
-          tx_hash: rec.txHash || rec.tx_hash || '0xPENDIENTE_COTEJO',
+          tx_hash: rec.txHash || rec.tx_hash || 'PENDIENTE_ANCLAJE_ONCHAIN',
           status: rec.status || 'PENDIENTE_COTEJO_MPPEU',
           created_at: rec.createdAt || rec.created_at,
           apostilleNumber: rec.apostilleNumber || rec.apostille_number,
@@ -628,7 +628,7 @@ const HistoryPanel = ({ user, onVerifyHash }) => {
           accountNombre: rec.accountNombre || rec.account_nombre,
           accountEmail: rec.accountEmail || rec.account_email,
           document_type: rec.document_type || rec.documentType || rec.tramite,
-          tx_hash: rec.tx_hash || rec.txHash || '0xPENDIENTE_COTEJO',
+          tx_hash: rec.tx_hash || rec.txHash || 'PENDIENTE_ANCLAJE_ONCHAIN',
           status: rec.status || 'SOLICITUD_GTU_EMITIDA',
           created_at: rec.created_at || rec.timestamp || rec.fecha,
           apostilleNumber: rec.apostilleNumber || rec.apostille_number,
@@ -809,8 +809,13 @@ const HistoryPanel = ({ user, onVerifyHash }) => {
         <div style="border:1px solid #bfdbfe; background:#f8fafc; padding:10px; font-family:monospace; font-size:8pt; word-break:break-all; margin-bottom:10px;">
           <div><strong>Estatus GTU / Blockchain:</strong> ${isMppeu ? 'CERTIFICADO Y ANCLADO ON-CHAIN' : esc(record.status, 'PENDIENTE_COTEJO_MPPEU')}</div>
           <div style="margin-top:4px;"><strong>Hash SHA-256 Canónico:</strong> ${esc(record.hash)}</div>
-          <div style="margin-top:4px;"><strong>Transacción Sepolia (TxHash):</strong> ${esc(record.tx_hash || record.txHash, '0xPENDIENTE_COTEJO')}</div>
-          <div style="margin-top:4px;"><strong>Verificación Pública:</strong> ${esc(window.location.origin)}/?hash=${esc(record.hash)}</div>
+          <div style="margin-top:4px;"><strong>Transacción Sepolia (TxHash):</strong> ${(() => {
+            const rawTx = String(record.tx_hash || record.txHash || '');
+            return (rawTx.startsWith('0x') && !rawTx.toUpperCase().includes('PENDIENTE'))
+              ? esc(rawTx)
+              : 'Pendiente de Anclaje On-Chain en Ethereum Sepolia';
+          })()}</div>
+          <div style="margin-top:4px;"><strong>Verificación Pública:</strong> ${esc(window.location.origin)}/?hash=${esc(record.hash)}${record.verificationProof ? `&amp;v=${esc(record.verificationProof)}` : ''}</div>
         </div>
 
         <h3 style="font-family:Arial,sans-serif; font-size:10pt; background:#ecfdf5; color:#065f46; padding:6px 10px; border-left:4px solid #059669; margin:12px 0 8px 0;">5. SELLO DE APOSTILLA ELECTRÓNICA DE LA HAYA (MPPRE)</h3>
@@ -1014,7 +1019,7 @@ const HistoryPanel = ({ user, onVerifyHash }) => {
                     <Eye size={16} /> Ver Documento
                   </button>
 
-                  {(record.formData || (record.document_type || '').includes('PUB') || (record.document_type || '').includes('Planilla')) && (
+                  {(record.formData || record.pubCode || record.sarenVerified || (record.document_type || '').includes('PUB') || (record.document_type || '').includes('Planilla')) && (
                     <button
                       onClick={() => setActivePUBRecord(record)}
                       className="btn-ghost"

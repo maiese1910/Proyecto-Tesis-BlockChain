@@ -104,7 +104,7 @@ const SurvivalGuide = ({ user = null, onNavigate = null }) => {
               location: g.location,
               warning: g.warning,
               image: g.image_url || '',
-              steps: (turno) => {
+              steps: (_turno) => {
                 // Map steps with icons based on index
                 const icons = [
                   <Clock color="var(--color-sienna-brown)" />,
@@ -327,22 +327,29 @@ const SurvivalGuide = ({ user = null, onNavigate = null }) => {
               </h3>
               <p style={{ fontSize: '1.05rem', marginBottom: '1rem', color: 'var(--text-secondary)' }}>{currentLogic.location}</p>
 
-              <div style={{ position: 'relative', width: '100%', height: '250px', borderRadius: 'var(--radius-inputs)', overflow: 'hidden', marginBottom: '1rem', border: '1px solid var(--border)', background: 'var(--color-mist-gray)' }}>
+              <div style={{ position: 'relative', width: '100%', minHeight: '150px', borderRadius: 'var(--radius-inputs)', overflow: 'hidden', marginBottom: '1rem', border: '1px solid var(--border)', background: 'linear-gradient(135deg, #fafafb 0%, #fbe1d1 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <img
-                  src={currentLogic.image || (selectedEntity === 'mppre' ? '/images/mppre_facade.png' : '/images/saren_facade.png')}
+                  src={currentLogic.image || (tramite === 'mppre' ? '/images/mppre_facade.png' : '/images/saren_facade.png')}
                   alt="Fachada de la Sede"
                   onError={(e) => {
-                    const fallbackImg = selectedEntity === 'mppre' ? '/images/mppre_facade.png' : '/images/saren_facade.png';
+                    const fallbackImg = tramite === 'mppre' ? '/images/mppre_facade.png' : '/images/saren_facade.png';
                     if (!e.currentTarget.src.endsWith(fallbackImg)) {
                       e.currentTarget.src = fallbackImg;
                     } else {
                       e.currentTarget.style.display = 'none';
                     }
                   }}
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  style={{ width: '100%', height: '240px', objectFit: 'cover' }}
                 />
+                <div style={{ padding: '1.25rem', textAlign: 'center', color: 'var(--color-sienna-brown)' }}>
+                  <Building2 size={28} style={{ margin: '0 auto 0.35rem auto' }} />
+                  <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
+                    {tramite === 'mppre' ? 'Sede Consular MPPRE / Cancillería' : 'Sede de Registro Principal SAREN'}
+                  </div>
+                  <div style={{ fontSize: '0.76rem', opacity: 0.85 }}>{currentLogic.location}</div>
+                </div>
                 <div style={{ position: 'absolute', bottom: 10, right: 10, background: 'rgba(23, 25, 28, 0.85)', color: '#ffffff', padding: '0.35rem 0.85rem', borderRadius: 'var(--radius-pill)', fontSize: '0.75rem', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <MapPin size={12} color="#ffffff" /> Foto Referencial de la Sede
+                  <MapPin size={12} color="#ffffff" /> Referencia Institucional
                 </div>
               </div>
 

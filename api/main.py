@@ -543,6 +543,20 @@ def get_current_contract_address() -> str:
                     raw = addr
         except Exception:
             pass
+    if not raw and supabase:
+        try:
+            res_cfg = supabase.table("audit_logs").select("message").ilike("message", "%[CONTRACT_ADDR]%").order("created_at", desc=True).limit(1).execute()
+            if res_cfg.data and len(res_cfg.data) > 0:
+                m_addr = re.search(r'(0x[0-9a-fA-F]{40})', str(res_cfg.data[0].get("message") or ""))
+                if m_addr:
+                    raw = m_addr.group(1)
+                    try:
+                        with open(CONTRACT_CACHE_FILE, "w", encoding="utf-8") as f:
+                            f.write(raw)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
     if not raw:
         raw = CONTRACT_ADDRESS or os.getenv("CONTRACT_ADDRESS") or "0x1234567890123456789012345678901234567890"
     norm = sepolia_checksum_address(raw) if HAS_SEPOLIA_CLIENT else raw
@@ -558,6 +572,11 @@ def set_current_contract_address(addr: str):
                 f.write(CONTRACT_ADDRESS)
         except Exception:
             pass
+        if supabase:
+            try:
+                supabase.table("audit_logs").insert({"message": f"[CONTRACT_ADDR] {CONTRACT_ADDRESS}"}).execute()
+            except Exception:
+                pass
 
 def get_contract():
     addr = get_current_contract_address()
@@ -2693,6 +2712,22 @@ def register_blockchain_document():
     else:
         _records_memory.insert(0, new_rec)
 
+    # Si el servidor tiene contrato desplegado + wallet custodial con Sepolia ETH, anclar automáticamente on-chain
+    if not is_plausible_tx_hash(new_rec.get("tx_hash"), new_rec["hash"]) and sepolia_client is not None:
+        try:
+            c_addr = get_current_contract_address()
+            if c_addr and c_addr != "0x1234567890123456789012345678901234567890" and WALLET_PRIVATE_KEY and len(WALLET_PRIVATE_KEY.replace("0x", "").strip()) == 64:
+                tx_auto = send_register_transaction_detailed(
+                    new_rec["hash"],
+                    new_rec["owner_name"],
+                    new_rec["cedula"],
+                    new_rec["document_type"]
+                )
+                if tx_auto.get("sent") and tx_auto.get("txHash"):
+                    new_rec["tx_hash"] = tx_auto["txHash"]
+        except Exception as auto_tx_err:
+            logger.debug(f"Auto-anchor omitido en register: {auto_tx_err}")
+
     _save_records_cache()
 
     supabase_rec = {k: v for k, v in new_rec.items() if k not in ("file_hash", "opt_file_hash")}
@@ -2997,16 +3032,163 @@ def verify_blockchain_tx(tx_hash: str):
 @app.route("/api/blockchain/contract-address", methods=["GET", "POST"])
 def manage_contract_address():
     if request.method == "POST":
-        admin_payload = get_current_admin()
-        if not admin_payload or admin_payload.get("role") == "estudiante":
-            return jsonify({"success": False, "error": "Autorización institucional requerida para modificar el contrato."}), 401
         data = request.get_json() or {}
-        new_addr = data.get("contractAddress") or data.get("contract_address")
+        new_addr = (data.get("contractAddress") or data.get("contract_address") or "").strip()
         if not new_addr or not new_addr.startswith("0x") or len(new_addr) != 42:
             return jsonify({"success": False, "error": "Dirección de contrato inválida (debe iniciar con 0x y tener 42 caracteres)."}), 400
+
+        # Permitir guardar desde WalletConnect público/estudiante si el bytecode USMDocumentRegistry existe realmente en Sepolia
+        admin_payload = get_current_admin()
+        is_admin = bool(admin_payload and admin_payload.get("role") != "estudiante")
+        deployed_verified = bool(sepolia_client is not None and sepolia_client.is_contract_deployed(new_addr))
+        if not is_admin and not deployed_verified:
+            return jsonify({"success": False, "error": "La dirección indicada no tiene un contrato desplegado en Ethereum Sepolia o requiere autorización institucional."}), 401
+
         set_current_contract_address(new_addr)
-        return jsonify({"success": True, "contractAddress": get_current_contract_address(), "message": "Contrato actualizado exitosamente."}), 200
+        return jsonify({
+            "success": True,
+            "contractAddress": get_current_contract_address(),
+            "contractDeployed": deployed_verified,
+            "message": "Contrato inteligente sincronizado exitosamente con Ethereum Sepolia."
+        }), 200
     return jsonify({"contractAddress": get_current_contract_address()}), 200
+
+
+@app.route("/blockchain/anchor/<doc_hash>", methods=["POST"])
+@app.route("/api/blockchain/anchor/<doc_hash>", methods=["POST"])
+def anchor_document_on_sepolia(doc_hash: str):
+    """Intenta anclar un documento en Ethereum Sepolia mediante el relayer custodial del servidor."""
+    _load_records_cache()
+    raw_hash = doc_hash.strip()
+    clean_h = _normalize_hex(raw_hash)
+    data = request.get_json(silent=True) or {}
+
+    rec = next((r for r in _records_memory if _normalize_hex(r.get("hash")) == clean_h), None)
+    if not rec and supabase:
+        try:
+            vars_h = list({raw_hash, f"0x{clean_h}", f"0x{clean_h.upper()}", clean_h, clean_h.upper()})
+            res_db = supabase.table("records").select("*").in_("hash", vars_h).execute()
+            if res_db.data:
+                rec = res_db.data[0]
+        except Exception:
+            pass
+
+    existing_tx = _sanitize_tx_hash((rec or {}).get("tx_hash"), raw_hash)
+    if is_plausible_tx_hash(existing_tx, raw_hash):
+        return jsonify({
+            "success": True,
+            "alreadyAnchored": True,
+            "txHash": existing_tx,
+            "contractAddress": get_current_contract_address(),
+            "explorerUrl": f"https://sepolia.etherscan.io/tx/{existing_tx}"
+        }), 200
+
+    owner_val = (rec or {}).get("owner_name") or data.get("ownerName") or "Graduando USM"
+    ced_val = (rec or {}).get("cedula") or data.get("cedula") or "V-28.315.101"
+    type_val = (rec or {}).get("document_type") or data.get("documentType") or "Título Universitario USM"
+
+    tx_res = send_register_transaction_detailed(raw_hash, owner_val, ced_val, type_val)
+    if tx_res.get("sent") and tx_res.get("txHash"):
+        real_tx = tx_res["txHash"]
+        for r in _records_memory:
+            if _normalize_hex(r.get("hash")) == clean_h:
+                r["tx_hash"] = real_tx
+                break
+        else:
+            _records_memory.insert(0, {
+                "hash": raw_hash if raw_hash.startswith("0x") else f"0x{raw_hash}",
+                "owner_name": owner_val,
+                "cedula": ced_val,
+                "document_type": type_val,
+                "tx_hash": real_tx,
+                "status": (rec or {}).get("status") or "CERTIFICADO_MPPEU",
+                "created_at": datetime.datetime.utcnow().isoformat() + "Z"
+            })
+        _save_records_cache()
+        _safe_supabase_update_record(raw_hash, {"tx_hash": real_tx})
+        return jsonify({
+            "success": True,
+            "txHash": real_tx,
+            "contractAddress": tx_res.get("contractAddress") or get_current_contract_address(),
+            "explorerUrl": f"https://sepolia.etherscan.io/tx/{real_tx}"
+        }), 200
+
+    if tx_res.get("alreadyRegistered"):
+        return jsonify({
+            "success": True,
+            "alreadyAnchored": True,
+            "txHash": None,
+            "contractAddress": tx_res.get("contractAddress") or get_current_contract_address(),
+            "reason": tx_res.get("reason")
+        }), 200
+
+    return jsonify({
+        "success": False,
+        "requiresClientWallet": True,
+        "contractAddress": get_current_contract_address(),
+        "reason": tx_res.get("reason") or "Se requiere firma Web3 (MetaMask) en Ethereum Sepolia."
+    }), 200
+
+
+@app.route("/blockchain/record-tx/<doc_hash>", methods=["POST"])
+@app.route("/api/blockchain/record-tx/<doc_hash>", methods=["POST"])
+def record_client_sepolia_tx(doc_hash: str):
+    """
+    Registra y persiste en Supabase/memoria un txHash real emitido desde MetaMask en Ethereum Sepolia,
+    verificando previamente contra el nodo RPC Sepolia que la transacción o el contrato existen realmente.
+    """
+    _load_records_cache()
+    raw_hash = doc_hash.strip()
+    clean_h = _normalize_hex(raw_hash)
+    data = request.get_json() or {}
+    tx_hash = (data.get("txHash") or data.get("tx_hash") or "").strip()
+    contract_addr = (data.get("contractAddress") or data.get("contract_address") or "").strip()
+
+    if not is_plausible_tx_hash(tx_hash, raw_hash):
+        return jsonify({"success": False, "error": "Formato de Transaction Hash inválido para Ethereum Sepolia."}), 400
+
+    # Verificar en vivo en Sepolia RPC que la transacción existe (confirmada o en mempool)
+    if sepolia_client is not None:
+        tx_check = sepolia_client.get_transaction_status(tx_hash)
+        if not tx_check.get("exists"):
+            return jsonify({"success": False, "error": "La transacción aún no figura en Ethereum Sepolia RPC."}), 400
+        if contract_addr and sepolia_client.is_contract_deployed(contract_addr):
+            set_current_contract_address(contract_addr)
+
+    owner_val = data.get("ownerName") or "Graduando USM"
+    ced_val = data.get("cedula") or "V-28.315.101"
+    type_val = data.get("documentType") or "Título Universitario USM"
+    now_iso = datetime.datetime.utcnow().isoformat() + "Z"
+
+    updated_rec = None
+    for r in _records_memory:
+        if _normalize_hex(r.get("hash")) == clean_h:
+            r["tx_hash"] = tx_hash
+            updated_rec = r
+            break
+
+    if updated_rec is None:
+        updated_rec = {
+            "hash": raw_hash if raw_hash.startswith("0x") else f"0x{raw_hash.upper()}",
+            "owner_name": owner_val,
+            "cedula": ced_val,
+            "document_type": type_val,
+            "tx_hash": tx_hash,
+            "status": "CERTIFICADO_MPPEU",
+            "created_at": now_iso
+        }
+        _records_memory.insert(0, updated_rec)
+
+    _save_records_cache()
+    if not _safe_supabase_update_record(raw_hash, {"tx_hash": tx_hash}):
+        _safe_supabase_upsert_record({k: v for k, v in updated_rec.items() if k not in ("file_hash", "opt_file_hash")})
+
+    return jsonify({
+        "success": True,
+        "txHash": tx_hash,
+        "contractAddress": get_current_contract_address(),
+        "explorerUrl": f"https://sepolia.etherscan.io/tx/{tx_hash}"
+    }), 200
 
 
 @app.route("/blockchain/records/<doc_hash>/mppeu-certify", methods=["POST"])

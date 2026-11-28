@@ -205,6 +205,12 @@ export const blockchainAPI = {
 
   verifyTransaction: (txHash) =>
     apiFetch(`/api/blockchain/tx/${txHash}`),
+
+  anchorOnSepolia: (hash, meta = {}) =>
+    apiFetch(`/api/blockchain/anchor/${encodeURIComponent(String(hash || '').trim())}`, { method: 'POST', body: meta }),
+
+  recordSepoliaTx: (hash, payload = {}) =>
+    apiFetch(`/api/blockchain/record-tx/${encodeURIComponent(String(hash || '').trim())}`, { method: 'POST', body: payload }),
 };
 
 // ─── Documents & Storage ───────────────────────────────────────────────────

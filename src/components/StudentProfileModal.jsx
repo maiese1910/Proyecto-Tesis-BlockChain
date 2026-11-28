@@ -69,13 +69,18 @@ const StudentProfileModal = ({ isOpen, onClose, user, onProfileUpdated }) => {
       return;
     }
 
-    if (formData.telefono && formData.telefono.replace(/\D/g, '').length < 10) {
-      setError('El número de teléfono debe tener al menos 10 dígitos.');
-      return;
+    if (formData.telefono) {
+      const cleanedTel = formData.telefono.replace(/[-\s()]/g, '').trim();
+      const isValidVe = /^(?:\+?58)?0?(412|422|414|424|416|426|212|241|243|251|261|271|274|281|286|291|295)\d{7}$/.test(cleanedTel);
+      const isIntl = /^\+\d{10,15}$/.test(cleanedTel) && !cleanedTel.startsWith('+58');
+      if (!isValidVe && !isIntl) {
+        setError('Ingresa un número de teléfono venezolano válido (0412, 0422, 0414, 0424, 0416, 0426 o fijo) o internacional (+...).');
+        return;
+      }
     }
 
-    if (changePassword && formData.new_password) {
-      if (!isPasswordValid(formData.new_password)) {
+    if (changePassword) {
+      if (!formData.new_password || !isPasswordValid(formData.new_password)) {
         setError('La nueva contraseña debe cumplir todos los requisitos de seguridad (8+ caracteres, mayúscula, minúscula, número y símbolo).');
         return;
       }

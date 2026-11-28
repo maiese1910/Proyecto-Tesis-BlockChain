@@ -158,7 +158,11 @@ const NotificationBell = ({ role = 'student', cedula = '', ente = '', adminData 
       <button
         ref={buttonRef}
         type="button"
-        onClick={() => { setOpen((p) => !p); loadNotifications(); }}
+        onClick={() => {
+          if (!open) updatePopoverPosition();
+          setOpen((p) => !p);
+          loadNotifications();
+        }}
         aria-label="Centro de Notificaciones"
         title="Notificaciones de expedientes y correo"
         style={{

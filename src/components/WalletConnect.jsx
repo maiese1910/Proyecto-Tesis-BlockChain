@@ -17,7 +17,7 @@ const WalletConnect = () => {
   const [address, setAddress] = useState(null);
   const [balance, setBalance] = useState('0.0000');
   const [isSepolia, setIsSepolia] = useState(false);
-  const [chainId, setChainId] = useState(null);
+  const [_chainId, setChainId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -136,6 +136,7 @@ const WalletConnect = () => {
   // Manejar conexión interactiva
   const handleConnect = async () => {
     setError(null);
+    setDeploySuccess(null);
     setLoading(true);
     try {
       const conn = await connectWallet();
@@ -147,9 +148,10 @@ const WalletConnect = () => {
         await switchToSepolia();
         setIsSepolia(true);
       }
+      setShowModal(true);
     } catch (err) {
-      setError(err.message || 'Error al conectar la billetera.');
-      alert(err.message || 'Error al conectar la billetera.');
+      setError(err.message || 'Error al conectar la billetera Web3.');
+      setShowModal(true);
     } finally {
       setLoading(false);
     }
@@ -157,12 +159,13 @@ const WalletConnect = () => {
 
   // Manejar cambio a Sepolia
   const handleSwitchNetwork = async () => {
+    setError(null);
     try {
       await switchToSepolia();
       setIsSepolia(true);
       updateWalletState();
     } catch (err) {
-      alert('No se pudo cambiar a la red Sepolia: ' + err.message);
+      setError('No se pudo cambiar a la red Sepolia: ' + (err.message || 'Verifica tu extensión MetaMask.'));
     }
   };
 
@@ -177,13 +180,17 @@ const WalletConnect = () => {
   const handleDisconnect = () => {
     setAddress(null);
     setBalance('0.0000');
+    setError(null);
+    setDeploySuccess(null);
     setShowModal(false);
   };
 
   // Desplegar contrato en Sepolia desde MetaMask
   const handleDeployContract = async () => {
-    if (!address) {
-      alert('Debes conectar MetaMask primero.');
+    setError(null);
+    setDeploySuccess(null);
+    if (!address || !isMetaMaskInstalled()) {
+      setError('Debes conectar una billetera MetaMask activa en Ethereum Sepolia primero.');
       return;
     }
     if (!isSepolia) {
@@ -191,7 +198,6 @@ const WalletConnect = () => {
     }
 
     setDeploying(true);
-    setError(null);
     try {
       const res = await deployContractOnSepolia();
       if (res.success) {
@@ -199,13 +205,11 @@ const WalletConnect = () => {
         setContractDeployed(true);
         setOnChainCount(0);
         try { await blockchainAPI.setContractAddress(res.contractAddress); } catch (_) {}
-        setDeploySuccess(`Contrato desplegado con éxito en Sepolia:\n${res.contractAddress}`);
-        alert(`¡Contrato desplegado en Sepolia con éxito!\nDirección: ${res.contractAddress}\nTX: ${res.txHash}\n\nRecuerda actualizar CONTRACT_ADDRESS y VITE_CONTRACT_ADDRESS en Vercel.`);
+        setDeploySuccess(`Contrato desplegado y vinculado en Sepolia: ${res.contractAddress}`);
       }
     } catch (err) {
       console.error('Error desplegando contrato:', err);
-      setError('Error al desplegar contrato: ' + (err.message || 'Revisa tu balance de Sepolia ETH.'));
-      alert('Error desplegando contrato: ' + (err.message || 'Revisa que tengas Sepolia ETH para gas.'));
+      setError('No se pudo desplegar el contrato: ' + (err.shortMessage || err.message || 'Verifica que tengas Sepolia ETH para gas.'));
     } finally {
       setDeploying(false);
     }
@@ -213,9 +217,11 @@ const WalletConnect = () => {
 
   // Guardar dirección manual de contrato
   const handleSaveContractAddress = async () => {
+    setError(null);
+    setDeploySuccess(null);
     const norm = normalizeAddress(inputContract);
     if (!norm) {
-      alert('Ingresa una dirección Ethereum válida (debe comenzar con 0x y tener 42 caracteres).');
+      setError('Ingresa una dirección Ethereum válida (debe comenzar con 0x y tener 42 caracteres).');
       return;
     }
     setContractAddress(norm);
@@ -223,7 +229,7 @@ const WalletConnect = () => {
     try { await blockchainAPI.setContractAddress(norm); } catch (_) {}
     checkContractLive(norm);
     setShowConfigContract(false);
-    alert(`Dirección del contrato actualizada y normalizada (EIP-55): ${norm}`);
+    setDeploySuccess(`Dirección del contrato actualizada (EIP-55): ${norm}`);
   };
 
   return (
@@ -343,8 +349,41 @@ const WalletConnect = () => {
                 </button>
               </div>
 
+              {/* Mensajes de estado o error inline */}
+              {error && (
+                <div style={{
+                  padding: '0.7rem 0.9rem',
+                  borderRadius: '10px',
+                  backgroundColor: 'rgba(185, 28, 28, 0.08)',
+                  border: '1px solid rgba(185, 28, 28, 0.25)',
+                  color: '#b91c1c',
+                  fontSize: '0.78rem',
+                  fontWeight: 500,
+                  marginBottom: '1rem',
+                  lineHeight: 1.4
+                }}>
+                  ⚠️ {error}
+                </div>
+              )}
+              {deploySuccess && (
+                <div style={{
+                  padding: '0.7rem 0.9rem',
+                  borderRadius: '10px',
+                  backgroundColor: '#ecfdf5',
+                  border: '1px solid #a7f3d0',
+                  color: '#047857',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  marginBottom: '1rem',
+                  wordBreak: 'break-all',
+                  lineHeight: 1.4
+                }}>
+                  ✓ {deploySuccess}
+                </div>
+              )}
+
               {/* Alerta si no está en Sepolia */}
-              {!isSepolia && (
+              {address && !isSepolia && (
                 <div style={{
                   padding: '0.75rem 1rem',
                   borderRadius: '10px',

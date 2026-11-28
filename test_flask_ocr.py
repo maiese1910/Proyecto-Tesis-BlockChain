@@ -149,6 +149,51 @@ def test_endpoints():
     assert f_typo["nombre_completo"]["value"] == "MAURO DANIEL FERREIRA", f_typo["nombre_completo"]
     assert f_typo["cedula"]["value"] == "V-20.797.183", f_typo["cedula"]
 
+    # 7B. Probar casos extremos reales: C.l. con puntos espaciados, U-23.916.908, Title Case con 0/1 ("Lu1s J0sé"),
+    #     "Gonflere a" gótico corrupto con "Legalmente autorizada" arriba, y nombres con interletrado ancho
+    ucv_med_corrupt = """
+    N° 23. 916. 908
+    República Bolivariana de Venezuela
+    Universidad Central de Venezuela
+    Legalmente autorizada
+    Gonflere a
+    Lu1s J0sé T0rres C0rrea 2
+    el título de
+    Médico Cirujano
+    a los cuatro días del mes de diciembre de dos mil dieciocho
+    """
+    res_med = client_main.post("/ocr/extract", json={"raw_text": ucv_med_corrupt})
+    assert res_med.status_code == 200
+    f_med = res_med.get_json()["fields"]
+    assert f_med["nombre_completo"]["value"] == "Luis José Torres Correa", f_med["nombre_completo"]
+    assert f_med["cedula"]["value"] == "V-23.916.908", f_med["cedula"]
+    assert f_med["fecha"]["value"] == "04/12/2018", f_med["fecha"]
+
+    spaced_and_cl_text = """
+    Universidad del Zulia
+    Facultad de Ingeniería
+    A U R A   E L E N A   M E N D O Z A   R U I Z
+    C.l. U— 19. 4S6. 7B9
+    el título de Ingeniero Civil
+    """
+    res_sp = client_main.post("/ocr/extract", json={"raw_text": spaced_and_cl_text})
+    assert res_sp.status_code == 200
+    f_sp = res_sp.get_json()["fields"]
+    assert f_sp["nombre_completo"]["value"] == "AURA ELENA MENDOZA RUIZ", f_sp["nombre_completo"]
+    assert f_sp["cedula"]["value"] == "V-19.456.789", f_sp["cedula"]
+
+    prefix_trap_text = """
+    Universidad Simón Bolívar
+    Confiere a: Br. Ingrid Alejandra Quevedo Delgado
+    Cédula: 24.512.890
+    el título de Ingeniero Electrónico
+    """
+    res_pref = client_main.post("/ocr/extract", json={"raw_text": prefix_trap_text})
+    assert res_pref.status_code == 200
+    f_pref = res_pref.get_json()["fields"]
+    assert f_pref["nombre_completo"]["value"] == "Ingrid Alejandra Quevedo Delgado", f_pref["nombre_completo"]
+    assert f_pref["cedula"]["value"] == "V-24.512.890", f_pref["cedula"]
+
     # 8. Probar registro, verificación multi-llave (hash, pubHash, fileHash, solicitudCode) y prueba criptográfica ?v= (cold start)
     test_doc_hash = "0x99887766554433221100AABBCCDDEEFF99887766554433221100AABBCCDDEEFF"
     test_pub_hash = "0x11223344556677889900FFEEDDCCBBAA11223344556677889900FFEEDDCCBBAA"

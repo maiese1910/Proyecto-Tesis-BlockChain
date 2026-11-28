@@ -144,7 +144,7 @@ const Dashboard = ({ user, onNavigate, onVerifyHash }) => {
           const curTx = String(cur.txHash || cur.tx_hash || '');
           const chosenTx = (rTx && !rTx.includes('PENDIENTE'))
             ? rTx
-            : ((curTx && !curTx.includes('PENDIENTE')) ? curTx : (rTx || curTx || '0xPENDIENTE_COTEJO'));
+            : ((curTx && !curTx.includes('PENDIENTE')) ? curTx : (rTx || curTx || 'PENDIENTE_ANCLAJE_ONCHAIN'));
 
           m.set(k, {
             ...cur,

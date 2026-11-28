@@ -98,6 +98,9 @@ const calculateTariffForTramite = (tramiteStr = '') => {
 };
 
 // ─── Validadores por campo ───────────────────────────────────────────────────
+const VALID_VE_PHONE_RE = /^(0412|0422|0414|0424|0416|0426|0212|0241|0243|0251|0261|0271|0274|0281|0286|0291|0295)[0-9]{7}$/;
+const stripMd = (s) => String(s || '').replace(/\*\*/g, '');
+
 const validators = {
   nombre_completo: (v) => {
     const words = String(v || '').trim().split(/\s+/).filter(Boolean);
@@ -112,13 +115,13 @@ const validators = {
   },
   telefono: (v) => {
     const cleaned = String(v || '').replace(/[-\s]/g, '').trim();
-    if (!/^(0414|0424|0412|0416|0426|0212|0241|0251|0261|0281|0291|0243)[0-9]{7}$/.test(cleaned))
-      return 'Número inválido. Usa el formato venezolano: **0414-1234567** o **0212-5551234**.';
+    if (!VALID_VE_PHONE_RE.test(cleaned))
+      return 'Operadora o formato inválido (prefijos válidos: 0412, 0422, 0414, 0424, 0416, 0426, 0212...). Ej: **0414-1234567**.';
     return null;
   },
   correo: (v) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim()))
-      return 'El correo electrónico no es válido. Ejemplo correcto: **juan.perez@gmail.com**.';
+      return 'El correo electrónico debe incluir **@** y un dominio válido (ej: **juan.perez@gmail.com**).';
     return null;
   },
   tramite: (v) => {
@@ -131,13 +134,13 @@ const validators = {
   },
   pago_cedula: (v) => {
     if (!/^[VvEe]-?\d{6,9}$/.test(String(v || '').replace(/\./g, '').trim()))
-      return 'Formato incorrecto. Usa el formato **V-12.345.678** o **E-12.345.678**.';
+      return 'Cédula inválida. Debe iniciar con **V-** o **E-** (ej: **V-12.345.678**).';
     return null;
   },
   pago_telefono: (v) => {
     const cleaned = String(v || '').replace(/[-\s]/g, '').trim();
-    if (!/^(0414|0424|0412|0416|0426|0212|0241|0251|0261|0281|0291|0243)[0-9]{7}$/.test(cleaned))
-      return 'Número inválido. Usa el formato venezolano: **0414-1234567**.';
+    if (!VALID_VE_PHONE_RE.test(cleaned))
+      return 'Prefijo telefónico inválido (usa 0412, 0422, 0414, 0424, 0416 o 0426). Ej: **0414-1234567**.';
     return null;
   },
   pago_banco: (v) => {
@@ -271,16 +274,16 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
       (user?.carrera ? `Registro de Título Universitario (${user.carrera})` : TIPOS_TRAMITE_SAREN[0].label);
 
     const tariff = calculateTariffForTramite(docType);
-    const estName = recordToLink?.estado || recForm.estado || defaultEstadoObj.estado;
+    const estName = recordToLink?.estado || initialData?.estado || recForm.estado || defaultEstadoObj.estado;
     const foundEst = ESTADOS_VENEZUELA.find(e => e.estado === estName) || defaultEstadoObj;
-    const munName = recordToLink?.municipio || recForm.municipio || foundEst.municipios[0];
-    const taqName = recordToLink?.sede_taquilla || recordToLink?.sedeTaquilla || recForm.sede_taquilla || foundEst.taquillas[0].nombre;
+    const munName = recordToLink?.municipio || initialData?.municipio || recForm.municipio || foundEst.municipios[0];
+    const taqName = recordToLink?.sede_taquilla || recordToLink?.sedeTaquilla || initialData?.sede_taquilla || recForm.sede_taquilla || foundEst.taquillas[0].nombre;
     const foundTaq = foundEst.taquillas.find(t => t.nombre === taqName) || foundEst.taquillas[0];
 
-    const immutableCedula = user?.cedula || recordToLink?.cedula || initialData?.cedula || 'V-28.315.101';
-    const fullName = user?.nombre || recordToLink?.ownerName || initialData?.nombre_completo || 'Graduando USM';
-    const phone = user?.telefono || recForm.telefono || initialData?.telefono || '0414-2831510';
-    const email = user?.email || recForm.correo || initialData?.correo || 'graduando@usm.edu.ve';
+    const immutableCedula = recordToLink?.cedula || initialData?.cedula || user?.cedula || 'V-28.315.101';
+    const fullName = recordToLink?.ownerName || recordToLink?.owner_name || initialData?.nombre_completo || user?.nombre || 'Graduando USM';
+    const phone = recForm.telefono || initialData?.telefono || user?.telefono || '0414-2831510';
+    const email = recForm.correo || initialData?.correo || user?.email || 'graduando@usm.edu.ve';
 
     return {
       nombre_completo: fullName,
@@ -390,7 +393,8 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
         const merged = {
           ...prev,
           ...initialData,
-          cedula: user?.cedula || initialData.cedula || prev.cedula
+          cedula: initialData.cedula || prev.cedula || user?.cedula,
+          pago_cedula: prev.pago_cedula || initialData.cedula || user?.cedula
         };
         const tariff = calculateTariffForTramite(merged.tramite);
         return {
@@ -438,7 +442,7 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
     }
   };
 
-  // Manejadores de cambio en el formulario directo / pasarela
+  // Manejadores de cambio en el formulario directo / pasarela (con validación en tiempo real)
   const handleDirectFieldChange = (field, value) => {
     setFormData(prev => {
       const next = { ...prev, [field]: value };
@@ -474,6 +478,38 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
 
       return next;
     });
+
+    if (validators[field]) {
+      if (field === 'referencia_bancaria' && !String(value || '').trim()) {
+        setFieldErrors(prev => {
+          const copy = { ...prev };
+          delete copy.referencia_bancaria;
+          return copy;
+        });
+      } else {
+        const errMsg = validators[field](value);
+        setFieldErrors(prev => {
+          const copy = { ...prev };
+          if (errMsg) copy[field] = stripMd(errMsg);
+          else delete copy[field];
+          return copy;
+        });
+      }
+    }
+  };
+
+  const validatePasarelaForm = (requireBankRef = false) => {
+    const errors = {};
+    ['cedula', 'nombre_completo', 'telefono', 'correo', 'tramite', 'institucion', 'pago_cedula', 'pago_telefono'].forEach((k) => {
+      const msg = validators[k] ? validators[k](formData[k]) : null;
+      if (msg) errors[k] = stripMd(msg);
+    });
+    if (requireBankRef || String(formData.referencia_bancaria || '').trim().length > 0) {
+      const refMsg = validators.referencia_bancaria(formData.referencia_bancaria);
+      if (refMsg) errors.referencia_bancaria = stripMd(refMsg);
+    }
+    setFieldErrors(errors);
+    return errors;
   };
 
   // Generar referencia interbancaria aleatoria de 12 dígitos
@@ -662,12 +698,7 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
 
   // Simulador de Liquidación y Conciliación Bancaria Interbancaria (SENIAT / SAREN)
   const handleSimulateBankConciliation = async () => {
-    const errors = {};
-    if (validators.nombre_completo(formData.nombre_completo)) errors.nombre_completo = validators.nombre_completo(formData.nombre_completo);
-    if (validators.telefono(formData.telefono)) errors.telefono = validators.telefono(formData.telefono);
-    if (validators.correo(formData.correo)) errors.correo = validators.correo(formData.correo);
-    if (validators.pago_cedula(formData.pago_cedula)) errors.pago_cedula = validators.pago_cedula(formData.pago_cedula);
-    if (validators.pago_telefono(formData.pago_telefono)) errors.pago_telefono = validators.pago_telefono(formData.pago_telefono);
+    const errors = validatePasarelaForm(false);
 
     let refToUse = String(formData.referencia_bancaria || '').replace(/\D/g, '');
     if (refToUse.length < 6) {
@@ -676,7 +707,6 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
     }
 
     if (Object.keys(errors).length > 0) {
-      setFieldErrors(errors);
       return;
     }
 
@@ -1149,26 +1179,33 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.65rem' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.2rem' }}>
-                      Cédula Titular (Inmutable) 🔒
+                      {linkedRecordObj ? 'Cédula Titular (Inmutable) 🔒' : 'Cédula Titular (V- / E-)'}
                     </label>
                     <input
                       type="text"
                       value={formData.cedula || ''}
-                      readOnly
-                      disabled
-                      title="La cédula del titular es inmutable para garantizar la concordancia registral ante el SAREN y MPPEU"
+                      readOnly={Boolean(linkedRecordObj)}
+                      disabled={Boolean(linkedRecordObj)}
+                      onChange={(e) => handleDirectFieldChange('cedula', e.target.value)}
+                      placeholder="V-28.315.101"
+                      title={linkedRecordObj ? 'La cédula del titular es inmutable respecto al expediente vinculado' : 'Formato requerido: V-12.345.678 o E-12.345.678'}
                       style={{
                         width: '100%',
                         padding: '0.5rem 0.7rem',
                         borderRadius: '6px',
-                        border: '1px solid var(--border)',
-                        backgroundColor: '#e5e7eb',
-                        color: '#374151',
+                        border: fieldErrors.cedula ? '1.5px solid var(--danger)' : '1px solid var(--border)',
+                        backgroundColor: linkedRecordObj ? '#e5e7eb' : '#ffffff',
+                        color: linkedRecordObj ? '#374151' : 'var(--color-ink-black)',
                         fontSize: '0.83rem',
                         fontWeight: 700,
-                        cursor: 'not-allowed'
+                        cursor: linkedRecordObj ? 'not-allowed' : 'text'
                       }}
                     />
+                    {fieldErrors.cedula && (
+                      <span style={{ display: 'block', marginTop: '0.22rem', fontSize: '0.7rem', color: 'var(--danger)', fontWeight: 600 }}>
+                        ⚠️ {fieldErrors.cedula}
+                      </span>
+                    )}
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.2rem' }}>
@@ -1182,12 +1219,17 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
                         width: '100%',
                         padding: '0.5rem 0.7rem',
                         borderRadius: '6px',
-                        border: '1px solid var(--border)',
+                        border: fieldErrors.nombre_completo ? '1.5px solid var(--danger)' : '1px solid var(--border)',
                         backgroundColor: '#ffffff',
                         fontSize: '0.83rem',
                         fontWeight: 600
                       }}
                     />
+                    {fieldErrors.nombre_completo && (
+                      <span style={{ display: 'block', marginTop: '0.22rem', fontSize: '0.7rem', color: 'var(--danger)', fontWeight: 600 }}>
+                        ⚠️ {fieldErrors.nombre_completo}
+                      </span>
+                    )}
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.2rem' }}>
@@ -1202,11 +1244,16 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
                         width: '100%',
                         padding: '0.5rem 0.7rem',
                         borderRadius: '6px',
-                        border: fieldErrors.telefono ? '1px solid var(--danger)' : '1px solid var(--border)',
+                        border: fieldErrors.telefono ? '1.5px solid var(--danger)' : '1px solid var(--border)',
                         backgroundColor: '#ffffff',
                         fontSize: '0.83rem'
                       }}
                     />
+                    {fieldErrors.telefono && (
+                      <span style={{ display: 'block', marginTop: '0.22rem', fontSize: '0.7rem', color: 'var(--danger)', fontWeight: 600 }}>
+                        ⚠️ {fieldErrors.telefono}
+                      </span>
+                    )}
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.2rem' }}>
@@ -1216,15 +1263,21 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
                       type="email"
                       value={formData.correo || ''}
                       onChange={(e) => handleDirectFieldChange('correo', e.target.value)}
+                      placeholder="graduando@usm.edu.ve"
                       style={{
                         width: '100%',
                         padding: '0.5rem 0.7rem',
                         borderRadius: '6px',
-                        border: fieldErrors.correo ? '1px solid var(--danger)' : '1px solid var(--border)',
+                        border: fieldErrors.correo ? '1.5px solid var(--danger)' : '1px solid var(--border)',
                         backgroundColor: '#ffffff',
                         fontSize: '0.83rem'
                       }}
                     />
+                    {fieldErrors.correo && (
+                      <span style={{ display: 'block', marginTop: '0.22rem', fontSize: '0.7rem', color: 'var(--danger)', fontWeight: 600 }}>
+                        ⚠️ {fieldErrors.correo}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1354,7 +1407,7 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
                     </select>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.6rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '0.6rem' }}>
                     <div>
                       <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.2rem' }}>
                         Banco Origen del Pagador
@@ -1372,6 +1425,32 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
 
                     <div>
                       <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.2rem' }}>
+                        Cédula Pagador (V- / E-)
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.pago_cedula || ''}
+                        onChange={(e) => handleDirectFieldChange('pago_cedula', e.target.value)}
+                        placeholder="V-28.315.101"
+                        style={{
+                          width: '100%',
+                          padding: '0.48rem 0.65rem',
+                          borderRadius: '6px',
+                          border: fieldErrors.pago_cedula ? '1.5px solid var(--danger)' : '1px solid var(--border)',
+                          background: '#ffffff',
+                          fontSize: '0.82rem',
+                          fontWeight: 600
+                        }}
+                      />
+                      {fieldErrors.pago_cedula && (
+                        <span style={{ display: 'block', marginTop: '0.2rem', fontSize: '0.69rem', color: 'var(--danger)', fontWeight: 600 }}>
+                          ⚠️ {fieldErrors.pago_cedula}
+                        </span>
+                      )}
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.2rem' }}>
                         Teléfono Pago Móvil
                       </label>
                       <input
@@ -1379,8 +1458,20 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
                         value={formData.pago_telefono || ''}
                         onChange={(e) => handleDirectFieldChange('pago_telefono', e.target.value)}
                         placeholder="0414-1234567"
-                        style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '6px', border: '1px solid var(--border)', background: '#ffffff', fontSize: '0.82rem' }}
+                        style={{
+                          width: '100%',
+                          padding: '0.48rem 0.65rem',
+                          borderRadius: '6px',
+                          border: fieldErrors.pago_telefono ? '1.5px solid var(--danger)' : '1px solid var(--border)',
+                          background: '#ffffff',
+                          fontSize: '0.82rem'
+                        }}
                       />
+                      {fieldErrors.pago_telefono && (
+                        <span style={{ display: 'block', marginTop: '0.2rem', fontSize: '0.69rem', color: 'var(--danger)', fontWeight: 600 }}>
+                          ⚠️ {fieldErrors.pago_telefono}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -1431,8 +1522,8 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
                   </div>
 
                   {Object.keys(fieldErrors).length > 0 && (
-                    <div style={{ padding: '0.55rem 0.75rem', borderRadius: '6px', background: 'rgba(185, 28, 28, 0.08)', color: 'var(--danger)', fontSize: '0.76rem' }}>
-                      Verifica los datos de contacto o teléfono antes de conciliar la planilla.
+                    <div style={{ padding: '0.6rem 0.8rem', borderRadius: '8px', background: 'rgba(185, 28, 28, 0.08)', border: '1px solid rgba(185, 28, 28, 0.25)', color: 'var(--danger)', fontSize: '0.76rem', fontWeight: 600 }}>
+                      Corrige los campos marcados en rojo ({Object.values(fieldErrors)[0]}) antes de conciliar o exportar el PDF oficial.
                     </div>
                   )}
 
@@ -1557,6 +1648,12 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
               className="send-btn"
               style={{ padding: '0.5rem 1rem', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}
               onClick={() => {
+                const errs = validatePasarelaForm(false);
+                if (Object.keys(errs).length > 0) {
+                  setLeftMode('pasarela');
+                  setActiveMobileTab('chat');
+                  return;
+                }
                 const element = document.getElementById('pub-preview');
                 const opt = {
                   margin: 10,

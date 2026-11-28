@@ -105,7 +105,7 @@ const TrackingTimeline = ({ user, onNavigate, onVerifyHash }) => {
                 cedula: item.cedula || user?.cedula || 'V-00.000.000',
                 documentType: item.documentType || item.document_type || 'Título Universitario',
                 solicitudCode: item.solicitudCode || item.solicitud_code || 'GTU-2026-USM',
-                txHash: item.txHash || item.tx_hash || '0xPENDIENTE_COTEJO',
+                txHash: item.txHash || item.tx_hash || 'PENDIENTE_ANCLAJE_ONCHAIN',
                 timestamp: item.createdAt || item.created_at || item.timestamp || new Date().toISOString(),
                 status: item.status || 'PENDIENTE_COTEJO_MPPEU',
                 usmVerified: Boolean(item.usmVerified || item.usm_verified || true),
@@ -143,7 +143,7 @@ const TrackingTimeline = ({ user, onNavigate, onVerifyHash }) => {
                 cedula: item.cedula || item.formData?.cedula || user?.cedula || 'V-00.000.000',
                 documentType: item.tramite || item.documentType || 'Título Universitario',
                 solicitudCode: item.solicitudCode || item.stablePubCode || 'GTU-2026-USM',
-                txHash: item.txHash || '0xPENDIENTE_COTEJO',
+                txHash: item.txHash || 'PENDIENTE_ANCLAJE_ONCHAIN',
                 timestamp: item.timestamp || item.fecha || item.created_at || new Date().toISOString(),
                 status: item.status || 'SOLICITUD_GTU_EMITIDA',
                 usmVerified: Boolean(item.usmVerified || true),
@@ -181,7 +181,7 @@ const TrackingTimeline = ({ user, onNavigate, onVerifyHash }) => {
           const exTx = String(existing.txHash || existing.tx_hash || '');
           const chosenTx = (rTx && !rTx.includes('PENDIENTE'))
             ? rTx
-            : ((exTx && !exTx.includes('PENDIENTE')) ? exTx : (rTx || exTx || '0xPENDIENTE_COTEJO'));
+            : ((exTx && !exTx.includes('PENDIENTE')) ? exTx : (rTx || exTx || 'PENDIENTE_ANCLAJE_ONCHAIN'));
 
           map.set(key, {
             ...existing,
@@ -525,7 +525,7 @@ const TrackingTimeline = ({ user, onNavigate, onVerifyHash }) => {
   return (
     <div className="glass-panel">
       {activeCertHash && (
-        <DigitalCertificate docHash={activeCertHash} onClose={() => setActiveCertHash(null)} />
+        <DigitalCertificate docHash={activeCertHash} onClose={() => setActiveCertHash(null)} onVerifyHash={onVerifyHash} />
       )}
       {activeApostilleRecord && (
         <ApostilleCertificate record={activeApostilleRecord} onClose={() => setActiveApostilleRecord(null)} />
