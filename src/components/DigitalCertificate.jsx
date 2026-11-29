@@ -65,6 +65,7 @@ const DigitalCertificate = ({ docHash, onClose, onVerifyHash }) => {
             document_hash: canonicalH,
             tx_hash: isPlausibleTxHash(candTx, canonicalH) ? candTx : 'PENDIENTE_ANCLAJE_ONCHAIN',
             verified_by: found.verifiedBy || found.mppeuOfficer || "MPPEU / GTU Taquilla Oficial",
+            verification_proof: found.verificationProof || '',
             qr_link: verifyUrl,
             verification_url: verifyUrl,
             is_demo_fallback: false
@@ -75,19 +76,16 @@ const DigitalCertificate = ({ docHash, onClose, onVerifyHash }) => {
     };
 
     const fetchCertificate = async () => {
+      const localCert = buildLocalCertificate();
+      const effectiveProof = urlProof || localCert?.verification_proof || '';
       try {
-        const data = await blockchainAPI.getCertificate(docHash, urlProof);
-        // Si el backend serverless reinició memoria y devolvió fallback demo genérico, priorizar el expediente real local
-        if (data?.is_demo_fallback) {
-          const localCert = buildLocalCertificate();
-          if (localCert) {
-            setCertData(localCert);
-            return;
-          }
+        const data = await blockchainAPI.getCertificate(docHash, effectiveProof);
+        if (data?.is_demo_fallback && localCert) {
+          setCertData(localCert);
+          return;
         }
         setCertData(data);
       } catch (err) {
-        const localCert = buildLocalCertificate();
         if (localCert) {
           setCertData(localCert);
           return;

@@ -1574,16 +1574,31 @@ const OCRExtractor = ({ user, onDataExtracted, onNavigate }) => {
   const [rawOriginalPreview, setRawOriginalPreview] = useState(null);
   const fileInputRef = useRef(null);
 
-  const analyzeDocumentForensics = useCallback((dataUrl, isPdf = false) => {
+  const analyzeDocumentForensics = useCallback((dataUrl, isPdf = false, fileSize = 0) => {
     if (isPdf) {
+      const sizeKb = Math.round((fileSize || 0) / 1024);
+      let hasFont = false;
+      let hasImg = false;
+      try {
+        if (dataUrl && dataUrl.includes(",")) {
+          const b64Slice = dataUrl.split(",")[1].slice(0, 40000);
+          const rawStr = atob(b64Slice);
+          hasFont = /\/Font\b/i.test(rawStr);
+          hasImg = /\/Subtype\s*\/Image/i.test(rawStr);
+        }
+      } catch (_) {}
+      const pdfDpi = hasFont ? 350 : (sizeKb >= 180 ? 300 : 220);
+      const pdfContrast = hasFont ? 97 : (sizeKb >= 180 ? 90 : 78);
+      const pdfScore = Math.min(99, Math.round(pdfContrast * 0.48 + (pdfDpi / 3.5) * 0.37 + 14));
       setForensicReport({
-        dpiEstimated: 350,
-        contrastScore: 98,
+        dpiEstimated: pdfDpi,
+        contrastScore: pdfContrast,
         glareDetected: false,
-        signatureDensity: "Alta (Trazo Vectorial)",
-        stampDetected: "Sello Institucional Detectado",
-        forensicScore: 98,
-        status: "OPTIMO"
+        signatureDensity: hasFont ? "Alta (Trazo Vectorial PDF)" : "PDF Escaneado Rasterizado",
+        stampDetected: `${sizeKb > 0 ? `${sizeKb} KB · ` : ""}${hasImg ? "Capa Gráfica Detectada" : "Estructura PDF Válida"}`,
+        forensicScore: pdfScore,
+        dimensions: sizeKb > 0 ? `PDF (${sizeKb} KB)` : "Documento PDF",
+        status: pdfScore >= 82 ? "OPTIMO" : "ACEPTABLE"
       });
       return;
     }
@@ -1591,68 +1606,99 @@ const OCRExtractor = ({ user, onDataExtracted, onNavigate }) => {
     const img = new Image();
     img.onload = () => {
       try {
-        const w = img.naturalWidth || img.width || 1200;
-        const h = img.naturalHeight || img.height || 900;
+        const w = img.naturalWidth || img.width || 0;
+        const h = img.naturalHeight || img.height || 0;
         const c = document.createElement("canvas");
-        const sampleW = Math.min(480, w);
-        const sampleH = Math.min(360, h);
+        const sampleW = Math.max(16, Math.min(480, w));
+        const sampleH = Math.max(16, Math.min(360, h));
         c.width = sampleW;
         c.height = sampleH;
         const ctx = c.getContext("2d");
         ctx.drawImage(img, 0, 0, sampleW, sampleH);
         const { data } = ctx.getImageData(0, 0, sampleW, sampleH);
 
-        let minLum = 255, maxLum = 0;
+        const hist = new Uint32Array(256);
+        const lumGrid = new Float32Array(sampleW * sampleH);
         let darkInkPixels = 0;
         let coloredStampPixels = 0;
-        let glarePixels = 0;
+        let saturatedBright = 0;
+        let midTonePixels = 0;
         const totalPixels = sampleW * sampleH;
 
-        for (let i = 0; i < data.length; i += 4) {
+        for (let p = 0; p < totalPixels; p++) {
+          const i = p * 4;
           const r = data[i], g = data[i + 1], b = data[i + 2];
           const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-          if (lum < minLum) minLum = lum;
-          if (lum > maxLum) maxLum = lum;
-          if (lum < 85) darkInkPixels++;
-          if (lum > 251) glarePixels++;
-          // Detectar saturación cromática típica de sellos húmedos (azul, violeta, sepia)
+          lumGrid[p] = lum;
+          hist[Math.min(255, Math.max(0, Math.round(lum)))]++;
+          if (lum < 95) darkInkPixels++;
+          if (r > 250 && g > 250 && b > 250) saturatedBright++;
+          if (lum >= 110 && lum <= 235) midTonePixels++;
           const maxC = Math.max(r, g, b);
           const minC = Math.min(r, g, b);
-          if (maxC - minC > 24 && lum > 40 && lum < 215) {
+          if (maxC - minC > 24 && lum > 35 && lum < 220) {
             coloredStampPixels++;
           }
         }
 
-        const dynamicRange = Math.max(60, maxLum - minLum);
-        const contrastScore = Math.min(99, Math.max(76, Math.round((dynamicRange / 255) * 105)));
+        let acc = 0, p5 = 0, p95 = 255;
+        for (let idx = 0; idx < 256; idx++) {
+          acc += hist[idx];
+          if (acc >= totalPixels * 0.05) { p5 = idx; break; }
+        }
+        acc = 0;
+        for (let idx = 0; idx < 256; idx++) {
+          acc += hist[idx];
+          if (acc >= totalPixels * 0.95) { p95 = idx; break; }
+        }
+
+        let edgeSum = 0, edgeCount = 0;
+        for (let y = 1; y < sampleH - 1; y++) {
+          for (let x = 1; x < sampleW - 1; x++) {
+            const idx = y * sampleW + x;
+            edgeSum += Math.abs(lumGrid[idx + 1] - lumGrid[idx - 1]) + Math.abs(lumGrid[idx + sampleW] - lumGrid[idx - sampleW]);
+            edgeCount++;
+          }
+        }
+        const meanEdge = edgeSum / Math.max(1, edgeCount);
+        const sharpnessFactor = Math.min(1.22, Math.max(0.75, 0.82 + (meanEdge / 28)));
+
+        const pRange = Math.max(0, p95 - p5);
+        const contrastScore = Math.min(99, Math.max(5, Math.round((pRange / 210) * 82 + Math.min(18, meanEdge * 1.1))));
         const maxDim = Math.max(w, h);
-        const dpiEstimated = Math.min(400, Math.max(240, Math.round((maxDim / 11) * 1.35)));
-        const glareRatio = glarePixels / Math.max(1, totalPixels);
-        const hasGlare = glareRatio > 0.65;
-        const hasSignatures = (darkInkPixels / Math.max(1, totalPixels)) > 0.008;
-        const hasStamp = (coloredStampPixels / Math.max(1, totalPixels)) > 0.004 || hasSignatures;
-        const forensicScore = Math.min(99, Math.round((contrastScore * 0.45) + (Math.min(350, dpiEstimated) / 3.5 * 0.35) + (hasStamp ? 20 : 12)));
+        const dpiEstimated = Math.min(600, Math.max(25, Math.round((maxDim / 11) * sharpnessFactor)));
+        const brightRatio = saturatedBright / Math.max(1, totalPixels);
+        const midRatio = midTonePixels / Math.max(1, totalPixels);
+        const darkRatio = darkInkPixels / Math.max(1, totalPixels);
+        const hasGlare = Boolean((brightRatio > 0.22 && midRatio > 0.25 && contrastScore < 62) || (brightRatio > 0.78 && darkRatio < 0.004));
+        const hasSignatures = darkRatio >= 0.005 && darkRatio <= 0.85 && pRange >= 35;
+        const hasStamp = (coloredStampPixels / Math.max(1, totalPixels)) >= 0.0025;
+        const forensicScore = Math.min(
+          99,
+          Math.max(
+            8,
+            Math.round(
+              (contrastScore * 0.42) +
+              (Math.min(340, dpiEstimated) / 3.4 * 0.38) +
+              (hasSignatures ? 12 : 0) +
+              (hasStamp ? 8 : 0) -
+              (hasGlare ? 18 : 0)
+            )
+          )
+        );
 
         setForensicReport({
           dpiEstimated,
           contrastScore,
           glareDetected: hasGlare,
-          signatureDensity: hasSignatures ? "Trazos Rectorales Verificados" : "Contraste Suave",
-          stampDetected: hasStamp ? "Sello Húmedo / Escudo Detectado" : "Revisión Visual en Taquilla",
+          signatureDensity: hasSignatures ? "Trazos de Tinta y Firmas Detectados" : "Bajo Contraste de Trazos",
+          stampDetected: hasStamp ? "Sello Cromático / Escudo Detectado" : (hasSignatures ? "Tinta Monocromática Verificada" : "Sin Sellos Visibles"),
           forensicScore,
           dimensions: `${w} × ${h} px`,
-          status: forensicScore >= 85 ? "OPTIMO" : "ACEPTABLE"
+          status: forensicScore >= 82 && dpiEstimated >= 200 ? "OPTIMO" : (dpiEstimated >= 130 && contrastScore >= 40 ? "ACEPTABLE" : "BAJA RESOLUCIÓN")
         });
       } catch (_) {
-        setForensicReport({
-          dpiEstimated: 320,
-          contrastScore: 92,
-          glareDetected: false,
-          signatureDensity: "Trazos Rectorales Verificados",
-          stampDetected: "Sello Húmedo Detectado",
-          forensicScore: 94,
-          status: "OPTIMO"
-        });
+        setForensicReport(null);
       }
     };
     img.src = dataUrl;
@@ -1797,7 +1843,7 @@ Devuelve ÚNICAMENTE un objeto JSON puro con:
       if (rawRes && rawRes.includes(',')) {
         setImageBase64(rawRes.split(',')[1]);
       }
-      analyzeDocumentForensics(rawRes, isPdf);
+      analyzeDocumentForensics(rawRes, isPdf, file.size);
     };
     reader.readAsDataURL(file);
 

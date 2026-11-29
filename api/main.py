@@ -123,7 +123,7 @@ PINATA_SECRET_KEY = os.getenv("PINATA_SECRET_KEY")
 PINATA_JWT = os.getenv("PINATA_JWT")
 PINATA_GATEWAY = os.getenv("PINATA_GATEWAY", "https://gateway.pinata.cloud/ipfs")
 
-ALLOW_DEFENSE_DEMO_FALLBACK = os.getenv("ALLOW_DEFENSE_DEMO_FALLBACK", "true").lower() in ("true", "1", "yes")
+ALLOW_DEFENSE_DEMO_FALLBACK = os.getenv("ALLOW_DEFENSE_DEMO_FALLBACK", "false").lower() in ("true", "1", "yes")
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
@@ -987,8 +987,15 @@ def increment_stat(key: str, amount: float = 1, log_entry: str = None):
         except Exception as e:
             logger.warning(f"Error escribiendo stat a Supabase: {e}")
 
-    if key in _stats_memory:
-        _stats_memory[key] = round(_stats_memory[key] + amount, 1)
+    if key in _stats_memory and amount != 0:
+        base_val = _stats_memory[key]
+        if key == "docs_prevalidados":
+            base_val = max(base_val, len(_records_memory))
+        elif key == "titulos_blockchain":
+            base_val = max(base_val, len([r for r in _records_memory if "CERTIFICADO" in str(r.get("status")) or "APOSTILLADO" in str(r.get("status"))]))
+        elif key == "tiempo_ahorrado_hrs":
+            base_val = max(base_val, round(max(_stats_memory.get("docs_prevalidados", 0), len(_records_memory)) * 4.5, 1))
+        _stats_memory[key] = round(base_val + amount, 1)
     if log_entry:
         timestamp = datetime.datetime.now().strftime("%H:%M:%S")
         _audit_log_memory.insert(0, f"[{timestamp}] {log_entry}")
@@ -1389,7 +1396,6 @@ def stats_heartbeat():
     if session_id:
         import time
         _active_sessions_memory[session_id] = time.time()
-    increment_stat("tiempo_ahorrado_hrs", 0.1)
     return jsonify({"success": True, "usuarios_en_linea": max(1, len(_active_sessions_memory))}), 200
 
 
@@ -3684,15 +3690,8 @@ def get_digital_certificate(doc_hash: str):
             cedula = verified_proof.get("c") or "N/A"
             doc_type = verified_proof.get("d") or "Título Universitario USM"
 
-    is_demo_fallback = False
     if not owner_name:
-        if ALLOW_DEFENSE_DEMO_FALLBACK:
-            owner_name = "MAURO DANIEL MAIESE FERREIRA"
-            cedula = "V-28315101"
-            doc_type = "Título Universitario de Ingeniero de Sistemas"
-            is_demo_fallback = True
-        else:
-            return jsonify({"detail": "Documento no registrado en la blockchain ni en la base de datos."}), 404
+        return jsonify({"detail": "Documento no registrado en la blockchain ni en la base de datos."}), 404
 
     proof_out = _create_verification_proof(matched_rec_obj) if matched_rec_obj else (proof_arg if proof_arg else _create_verification_proof({
         "hash": canonical_hash,
@@ -3720,7 +3719,7 @@ def get_digital_certificate(doc_hash: str):
         "verification_proof": proof_out,
         "qr_link": verify_url,
         "verification_url": verify_url,
-        "is_demo_fallback": is_demo_fallback
+        "is_demo_fallback": False
     }), 200
 
 
@@ -4037,7 +4036,7 @@ def chat_rest_endpoint():
     session_id = data.get("session_id", "default")
     texto_usuario = (data.get("message") or "").strip()
     is_file = data.get("is_file", False)
-    user_context = data.get("user") or {}
+    user_context = data.get("user") or data.get("user_context") or {}
 
     if session_id not in chat_sessions:
         chat_sessions[session_id] = {
@@ -4098,7 +4097,6 @@ def chat_rest_endpoint():
                 respuesta = f"🔍 **Documento `{nombre_archivo}` inspeccionado:** Sello húmedo y firmas conformes. ✅ **APROBADO.**\n\n{resumen}\n\n---\n{siguiente['pregunta']}"
             else:
                 respuesta = f"🔍 **Documento `{nombre_archivo}` inspeccionado.** ✅ **APROBADO.**\n\n{resumen}\n\n🎉 **¡Felicidades! Expediente auditado y conforme al 100%.** Tu documentación cumple con los estándares del MPPEU y SAREN.\n\n[ACTION:ocr]"
-                increment_stat("titulos_blockchain", 1)
                 session["modo_auditoria"] = False
             return jsonify({"reply": respuesta}), 200
         else:
@@ -4205,7 +4203,7 @@ def chat_rest_endpoint():
                 "La **Planilla Única Bancaria (PUB)** es el formato emitido por el SAREN para la liquidación de aranceles "
                 "necesarios para asentar y protocolizar tu título en los libros del Registro Principal.\n\n"
                 "**Requisitos para la Taquilla del SAREN:**\n"
-                "1. **Planilla PUB SAREN:** Con el código de trámite y monto exacto de aranceles.\n"
+                "1. **Planilla PUB SAREN:** Con el código de trámite y monto oficial (**Bs. 8.729,40** = Registro **Bs. 6.235,30** + Procesamiento **Bs. 2.494,10**).\n"
                 "2. **Comprobante de Pago Bancario:** Cancelado en bancos receptores autorizados (Banco de Venezuela, Banco Bicentenario, etc.) o mediante banca digital.\n"
                 "3. **Timbres Fiscales Regionales:** Denominación equivalente a **0.5 Unidades Tributarias (UT)** del estado o Distrito Capital donde se registra.\n"
                 "4. **Fondo Negro Certificado:** Emitido y sellado previamente por la Secretaría General USM.\n"
@@ -4259,16 +4257,96 @@ def chat_rest_endpoint():
             )
         }), 200
 
-    # ── RESPUESTA GENERAL ASISTIDA ──
+    # ── CONSULTA DE EXPEDIENTE / ESTATUS EN VIVO DEL ESTUDIANTE ──
+    if any(k in t_lower for k in ["mi tramite", "mi expediente", "mis tramites", "estatus", "estado de mi", "mi solicitud", "como va mi", "mis documentos"]):
+        _load_records_cache()
+        ctx_ced = re.sub(r"\D", "", str(user_context.get("cedula") or ""))
+        ctx_nombre = str(user_context.get("nombre") or "Graduando USM").strip()
+        own_recs = []
+        if ctx_ced:
+            for r in _records_memory:
+                rc = re.sub(r"\D", "", str(r.get("cedula") or ""))
+                ac = re.sub(r"\D", "", str(r.get("account_cedula") or ""))
+                if rc == ctx_ced or ac == ctx_ced:
+                    own_recs.append(r)
+        if own_recs:
+            lineas = []
+            for idx_r, r in enumerate(own_recs[:4], 1):
+                code = r.get("solicitud_code") or r.get("pub_code") or "USM-EXP"
+                dtype = r.get("document_type") or "Título Universitario"
+                st = r.get("status") or "EN PROCESO"
+                h_short = str(r.get("hash") or "")[:14]
+                lineas.append(f"{idx_r}. **{code}** — {dtype} · Estado: **{st}** (`{h_short}...`)")
+            return jsonify({
+                "reply": (
+                    f"📋 **Estado en Vivo de tu Expediente ({ctx_nombre})**\n\n"
+                    f"Se encontraron **{len(own_recs)} trámite(s)** asociados a tu cédula **{user_context.get('cedula')}**:\n\n"
+                    + "\n".join(lineas)
+                    + "\n\nPuedes abrir tu línea de tiempo de las 4 estaciones o verificar el hash directamente:\n\n[ACTION:dashboard][ACTION:blockchain]"
+                )
+            }), 200
+        return jsonify({
+            "reply": (
+                f"📋 **Consulta de Expediente ({ctx_nombre})**\n\n"
+                "Actualmente no tienes solicitudes activas registradas con tu cédula en este ciclo. "
+                "Puedes iniciar tu expediente digitalizando tu pergamino en el **Motor OCR IA** o liquidando tu **Planilla PUB**:\n\n[ACTION:ocr][ACTION:pub]"
+            )
+        }), 200
+
+    # ── COSTOS / CALCULADORA / ARANCELES EN BS Y PETRO/EUR ──
+    if any(k in t_lower for k in ["costo", "costos", "precio", "precios", "cuanto cuesta", "cuanto sale", "calculadora", "tarifa", "unidad tributaria", "bolivares", "euros"]):
+        return jsonify({
+            "reply": (
+                "💰 **Desglose Oficial de Aranceles y Tasas Académico-Ministeriales**\n\n"
+                "• **USM Secretaría General (Módulo 4):** Certificación de Fondo Negro, Notas y Acta de Grado según arancel universitario vigente.\n"
+                "• **GTU — Ministerio de Educación Universitaria (MPPEU):** **Exento (Bs. 0,00)** — el cotejo y firma electrónica GTU es gratuito.\n"
+                "• **SAREN — Registro Principal (Planilla PUB):** Derechos de registro de título (**Bs. 6.235,30**) + procesamiento digital (**Bs. 2.494,10**) = **Bs. 8.729,40**, más timbres fiscales regionales (**0,5 UT**).\n"
+                "• **MPPRE — Apostilla Electrónica de La Haya:** Equivalente a **0,08615936 Petro (~12 EUR a tasa oficial BCV)** por documento apostillado.\n\n"
+                "💡 *Usa la Calculadora de Presupuesto en tu Panel Principal para estimar el monto exacto según tu cantidad de documentos:*\n\n[ACTION:dashboard][ACTION:pub]"
+            )
+        }), 200
+
+    # ── TIEMPOS / DURACIÓN / HORARIOS ──
+    if any(k in t_lower for k in ["tiempo", "tiempos", "cuanto tarda", "demora", "dias habiles", "horario", "cita", "cuando"]):
+        return jsonify({
+            "reply": (
+                "⏱️ **Tiempos Estimados por Estación Oficial**\n\n"
+                "1. **Estación 1 — USM (Módulo 4, La Florencia):** Emisión de Fondo Negro y Notas Certificadas entre **5 y 10 días hábiles** (Lun–Vie 8:30 AM a 3:30 PM).\n"
+                "2. **Estación 2 — SAREN (Registro Principal):** Cita programada; entrega de protocolo registral en **3 a 5 días hábiles** tras consignación de PUB pagada.\n"
+                "3. **Estación 3 — GTU (MPPEU):** Cita asignada por terminal de cédula; certificación digital emitida entre **24 y 72 horas** posteriores al cotejo físico.\n"
+                "4. **Estación 4 — MPPRE (Apostilla de La Haya):** Solicitud electrónica y emisión de Apostilla con QR internacional en **3 a 7 días hábiles**.\n\n"
+                "🗺️ *Consulta horarios exactos de llegada (turno mañana o tarde) en la Guía Logística:*\n\n[ACTION:guide]"
+            )
+        }), 200
+
+    # ── PERFIL / CÉDULA INMUTABLE / CONTRASEÑA ──
+    if any(k in t_lower for k in ["cedula", "perfil", "contrasena", "clave", "correo", "telefono", "cuenta"]):
+        return jsonify({
+            "reply": (
+                "🔐 **Seguridad de Identidad y Gestión de Perfil**\n\n"
+                "• **Cédula Inmutable:** Por seguridad jurídica y trazabilidad on-chain, tu Cédula de Identidad queda vinculada de forma permanente al crear tu expediente.\n"
+                "• **Datos Editables:** Desde el botón de configuración (**Mi Perfil**) en la barra lateral puedes actualizar tu **teléfono de contacto**, **carrera/semestre** y **contraseña**.\n"
+                "• **Trámites de Terceros / Familiares:** El Motor OCR extrae siempre el nombre y la cédula impresos en el pergamino escaneado sin sobrescribirlos con los de tu sesión.\n\n[ACTION:dashboard]"
+            )
+        }), 200
+
+    # ── RESPUESTA GENERAL CONTEXTUALIZADA ──
+    saludo_nombre = str(user_context.get("nombre") or "Graduando").split(" ")[0]
+    activos_n = int(user_context.get("tramites_activos") or 0)
+    ultimo_cod = user_context.get("ultimo_tramite")
+    resumen_ctx = (
+        f"Actualmente registras **{activos_n} trámite(s)** en plataforma"
+        + (f" (último expediente: **{ultimo_cod}** — *{user_context.get('ultimo_estatus') or 'En gestión'}*)." if ultimo_cod else ".")
+    )
     return jsonify({
         "reply": (
-            f"✅ **Consulta Recibida:** *{texto_usuario}*\n\n"
-            f"Como Asistente Institucional de la USM, estoy preparado para guiarte en cada etapa:\n\n"
-            f"1. **Digitalización y Cotejo IA:** Sube la foto de tu título para extraer los datos automáticamente con el modelo de visión multimodal.\n"
-            f"2. **Auditoría de Requisitos:** Escribe **'auditar'** para verificar que tu carpeta manila cumpla con las normativas del SAREN y GTU.\n"
-            f"3. **Aranceles y Planilla PUB:** Descarga y genera los formatos oficiales bancarios.\n"
-            f"4. **Certificación en Blockchain:** Consulta el estado criptográfico de tu expediente on-chain.\n\n"
-            f"¿Sobre cuál de estos trámites deseas asesoría detallada?\n\n[ACTION:guide]"
+            f"👋 Hola, **{saludo_nombre}**. Recibí tu consulta: *{texto_usuario}*\n\n"
+            f"{resumen_ctx}\n\n"
+            f"Puedo asistirte con datos reales de tu expediente en cualquiera de estas áreas:\n"
+            f"1. **Digitalización OCR IA:** Extraer titular, cédula, carrera y fecha de tu pergamino o PDF.\n"
+            f"2. **Auditoría Forense:** Escribe **'auditar'** para verificar los 5 recaudos obligatorios paso a paso.\n"
+            f"3. **Planilla PUB y Planillas Oficiales:** Liquidar aranceles SAREN (**Bs. 8.729,40**) o autocompletar los 6 formatos legales.\n"
+            f"4. **Verificación Blockchain Sepolia:** Consultar la huella `SHA-256` o el código QR de tus títulos.\n\n[ACTION:ocr][ACTION:prevalidation][ACTION:guide]"
         )
     }), 200
 # ─── Datos Dinámicos y Contenido ─────────────────────────────────────────────

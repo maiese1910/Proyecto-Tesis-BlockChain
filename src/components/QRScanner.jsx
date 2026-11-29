@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Html5QrcodeScanner } from 'html5-qrcode';
 import { ShieldCheck, XCircle, Loader2 } from 'lucide-react';
 import { blockchainAPI } from '../services/api';
@@ -8,43 +8,7 @@ const QRScanner = ({ embedded = false, onHashDetected = null }) => {
   const [verificationData, setVerificationData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-
-  useEffect(() => {
-    // Inicializar el escáner al montar el componente
-    const scanner = new Html5QrcodeScanner('reader', {
-      qrbox: {
-        width: 250,
-        height: 250,
-      },
-      fps: 5,
-    });
-
-    scanner.render(success, onScanError);
-
-    function success(result) {
-      scanner.clear().catch(() => {});
-      let cleanHash = result;
-      if (result && result.includes('hash=')) {
-        cleanHash = result.split('hash=')[1].split('&')[0];
-      }
-      if (onHashDetected) {
-        onHashDetected(cleanHash.trim());
-        return;
-      }
-      setScanResult(result);
-      verifyDocument(result);
-    }
-
-    function onScanError(err) {
-      // ignorar errores de frame vacío
-    }
-
-    return () => {
-      scanner.clear().catch(err => {
-        console.error("Failed to clear html5QrcodeScanner. ", err);
-      });
-    };
-  }, []);
+  const [scannerSession, setScannerSession] = useState(0);
 
   const formatScanTimestamp = (ts) => {
     if (!ts) return 'Fecha verificada';
@@ -52,7 +16,7 @@ const QRScanner = ({ embedded = false, onHashDetected = null }) => {
     return Number.isNaN(d.getTime()) ? String(ts) : d.toLocaleString('es-VE');
   };
 
-  const verifyDocument = async (rawScanned) => {
+  const verifyDocument = useCallback(async (rawScanned) => {
     setLoading(true);
     setError(null);
     try {
@@ -112,17 +76,59 @@ const QRScanner = ({ embedded = false, onHashDetected = null }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (scanResult) return undefined;
+    // Inicializar el escáner al montar o reiniciar sesión sin recargar la SPA
+    const scanner = new Html5QrcodeScanner('reader', {
+      qrbox: {
+        width: 250,
+        height: 250,
+      },
+      fps: 5,
+    });
+
+    scanner.render(success, onScanError);
+
+    function success(result) {
+      scanner.clear().catch(() => {});
+      let cleanHash = result;
+      if (result && result.includes('hash=')) {
+        try {
+          const qPart = result.includes('?') ? result.split('?')[1] : result;
+          const sp = new URLSearchParams(qPart);
+          if (sp.get('hash')) cleanHash = sp.get('hash');
+        } catch (_) {
+          cleanHash = decodeURIComponent(result.split('hash=')[1].split('&')[0]);
+        }
+      }
+      if (onHashDetected) {
+        onHashDetected(String(cleanHash || '').trim(), String(result || '').trim());
+        return;
+      }
+      setScanResult(result);
+      verifyDocument(result);
+    }
+
+    function onScanError() {
+      // ignorar errores de frame vacío
+    }
+
+    return () => {
+      scanner.clear().catch(() => {});
+    };
+  }, [scannerSession, scanResult, onHashDetected, verifyDocument]);
 
   const resetScanner = () => {
     setScanResult(null);
     setVerificationData(null);
     setError(null);
-    window.location.reload();
+    setScannerSession((prev) => prev + 1);
   };
 
   return (
-    <div style={{ maxWidth: '600px', margin: '0 auto', padding: '1.5rem 1rem', background: 'var(--surface-canvas)', minHeight: '100vh', fontFamily: 'var(--font-sans)' }}>
+    <div style={{ maxWidth: '600px', margin: '0 auto', padding: embedded ? '1.25rem 1rem' : '1.5rem 1rem', background: embedded ? '#ffffff' : 'var(--surface-canvas)', minHeight: embedded ? 'auto' : '100vh', fontFamily: 'var(--font-sans)' }}>
       <div style={{ textAlign: 'center', marginBottom: '2rem', paddingTop: '1rem' }}>
         <h2 style={{ color: 'var(--color-ink-black)', fontFamily: 'var(--font-serif)', fontWeight: 400, marginBottom: '0.5rem', fontSize: '1.85rem' }}>Portal de Autoridades</h2>
         <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Sistema de Verificación Blockchain (SAREN / MPPEU / MPPRE)</p>

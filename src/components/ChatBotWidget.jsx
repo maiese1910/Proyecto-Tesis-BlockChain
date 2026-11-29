@@ -298,7 +298,7 @@ El <strong>GTU</strong> es la certificación oficial de las firmas de las autori
 La <strong>PUB</strong> liquida los aranceles de Registro Principal para protocolizar tu título universitario.<br/><br/>
 <strong>Recaudos obligatorios:</strong><br/>
 • Planilla PUB generada con tus datos verificados (Cédula <strong>${user?.cedula || 'USM'}</strong>).<br/>
-• Pago de derechos de registro (~15 UT para título pergamino) + <strong>Timbres Fiscales Regionales (0.5 UT / 10 UT según jurisdicción)</strong>.<br/>
+• Pago de derechos de registro (<strong>Bs. 8.729,40</strong> = Registro Bs. 6.235,30 + Procesamiento Bs. 2.494,10) + <strong>Timbres Fiscales Regionales (0.5 UT)</strong>.<br/>
 • Copia de cédula y documento original.<br/><br/>
 [ACTION:pub][ACTION:prevalidation]`,
         isAudit: false

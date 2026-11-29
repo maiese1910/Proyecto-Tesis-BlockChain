@@ -1470,10 +1470,10 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
             </button>
             <QRScanner
               embedded
-              onHashDetected={(detectedHash) => {
+              onHashDetected={(detectedHash, rawQrPayload) => {
                 setShowQrModal(false);
                 setHashInput(detectedHash);
-                handleVerify(detectedHash);
+                handleVerify(rawQrPayload || detectedHash);
               }}
             />
           </div>

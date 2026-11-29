@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { Download, FileText, Printer, CheckCircle, Shield, ExternalLink, X, Eye, UserCheck } from "lucide-react";
 import html2pdf from "html2pdf.js";
-import { dynamicDataAPI } from "../services/api";
+import { dynamicDataAPI, blockchainAPI } from "../services/api";
 
 const esc = (v, fallback = "") => String(v || fallback)
   .replace(/&/g, "&amp;")
@@ -75,16 +75,18 @@ const OFFICIAL_DOCS = [
           <tr>
             <td style="border: 1px solid #000; padding: 5px;">Registro de Título Profesional Universitario (${esc(ctx.record?.documentType || user?.carrera, "Pregrado USM")})</td>
             <td style="border: 1px solid #000; padding: 5px; text-align: center;">0.50 UT</td>
-            <td style="border: 1px solid #000; padding: 5px; text-align: right;">${esc(ctx.record?.montoArancel, "150,00")}</td>
+            <td style="border: 1px solid #000; padding: 5px; text-align: right;">6.235,30</td>
           </tr>
           <tr>
             <td style="border: 1px solid #000; padding: 5px;">Procesamiento Digital de Legajo Electrónico</td>
             <td style="border: 1px solid #000; padding: 5px; text-align: center;">0.20 UT</td>
-            <td style="border: 1px solid #000; padding: 5px; text-align: right;">60,00</td>
+            <td style="border: 1px solid #000; padding: 5px; text-align: right;">2.494,10</td>
           </tr>
-          <tr style="font-weight: bold;">
-            <td colspan="2" style="border: 1px solid #000; padding: 5px; text-align: right;">REFERENCIA / ESTADO: ${esc(ctx.record?.paymentReference, "PENDIENTE DE LIQUIDACIÓN")}</td>
-            <td style="border: 1px solid #000; padding: 5px; text-align: right;">${esc(ctx.record?.paymentStatus, "Bs. 210,00")}</td>
+          <tr style="font-weight: bold; background: #f8fafc;">
+            <td colspan="2" style="border: 1px solid #000; padding: 5px; text-align: right;">
+              ESTADO / REF.: ${esc(ctx.record?.paymentReference ? `REF. #${ctx.record.paymentReference} (${ctx.record?.paymentStatus || "CONCILIADA"})` : ctx.record?.paymentStatus, "PENDIENTE DE LIQUIDACIÓN")} — TOTAL ARANCEL:
+            </td>
+            <td style="border: 1px solid #000; padding: 5px; text-align: right;">Bs. ${esc(ctx.record?.montoArancel || ctx.record?.formData?.monto, "8.729,40")}</td>
           </tr>
         </table>
 
@@ -349,11 +351,27 @@ const OfficialFormsPanel = ({ user }) => {
   const [quickOverrides, setQuickOverrides] = useState({ telefono: "", correo: "", tomo: "", folio: "", sede_taquilla: "" });
 
   useEffect(() => {
-    const refreshRec = () => setActiveRecord(getActiveExpediente(user));
+    let active = true;
+    const refreshRec = async () => {
+      const localRec = getActiveExpediente(user);
+      if (localRec) {
+        if (active) setActiveRecord(localRec);
+        return;
+      }
+      if (user?.cedula) {
+        try {
+          const res = await blockchainAPI.getRecordsByCedula(user.cedula);
+          if (active && res?.success && Array.isArray(res.records) && res.records.length > 0) {
+            setActiveRecord(res.records[0]);
+          }
+        } catch (_) {}
+      }
+    };
     refreshRec();
     window.addEventListener("usm_records_updated", refreshRec);
     window.addEventListener("storage", refreshRec);
     return () => {
+      active = false;
       window.removeEventListener("usm_records_updated", refreshRec);
       window.removeEventListener("storage", refreshRec);
     };

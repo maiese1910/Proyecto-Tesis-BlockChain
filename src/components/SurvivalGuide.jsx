@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { MapPin, Clock, Sun, Navigation, Info, ShieldAlert, ChevronRight, Download, Building2, Search } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import html2pdf from 'html2pdf.js';
-import { dynamicDataAPI } from '../services/api';
+import { dynamicDataAPI, blockchainAPI } from '../services/api';
 import { ESTADOS_VENEZUELA } from '../data/venezuelaLocations';
 
 const SEDES_PRINCIPALES = [
@@ -78,22 +78,51 @@ const SurvivalGuide = ({ user = null, onNavigate = null }) => {
     });
   }, [dirSearch, dirEnte]);
 
-  const activeStageInfo = React.useMemo(() => {
-    try {
-      const records = JSON.parse(localStorage.getItem('usm_blockchain_records') || '[]');
-      const userCed = (user?.cedula || '').replace(/\D/g, '');
-      const own = records.find(r => !userCed || (r.cedula || '').replace(/\D/g, '') === userCed || (r.accountCedula || '').replace(/\D/g, '') === userCed);
-      if (!own) return { stage: 1, label: 'Etapa 1: Digitalización OCR y Registro USM', hint: 'Sube tu diploma en el Escáner OCR para iniciar el expediente.' };
-      const st = String(own.status || '').toUpperCase();
-      if (own.mppreVerified || st.includes('APOSTILL')) return { stage: 4, label: 'Etapa 4 Completada: Apostilla Electrónica MPPRE', hint: `Tu expediente (${own.solicitudCode || 'USM'}) ya cuenta con Apostilla de La Haya.` };
-      if (own.mppeuVerified || st.includes('CERTIFICAD') || st.includes('VERIFICAD')) return { stage: 3, label: 'Etapa 3: Protocolización SAREN / Solicitud de Apostilla', hint: `GTU aprobado para ${own.solicitudCode || 'tu título'}. Continúa con PUB SAREN o Apostilla.` };
-      return { stage: 2, label: 'Etapa 2: Legalización GTU (MPPEU)', hint: `Expediente ${own.solicitudCode || ''} en espera de cotejo en ${own.sede_taquilla || own.sedeTaquilla || 'taquilla asignada'}.` };
-    } catch (_) {
-      return null;
-    }
+  const [liveOwnRecord, setLiveOwnRecord] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    const syncExpediente = async () => {
+      try {
+        const localRecs = JSON.parse(localStorage.getItem('usm_blockchain_records') || '[]');
+        const userCed = (user?.cedula || '').replace(/\D/g, '');
+        const matchFn = (r) => r && (!userCed || (r.cedula || '').replace(/\D/g, '') === userCed || (r.accountCedula || r.account_cedula || '').replace(/\D/g, '') === userCed);
+        let found = localRecs.find(matchFn) || null;
+        if (!found && user?.cedula) {
+          const res = await blockchainAPI.getRecordsByCedula(user.cedula).catch(() => null);
+          if (res?.success && Array.isArray(res.records) && res.records.length > 0) {
+            found = res.records[0];
+          }
+        }
+        if (active) setLiveOwnRecord(found);
+      } catch (_) {}
+    };
+    syncExpediente();
+    window.addEventListener('usm_records_updated', syncExpediente);
+    window.addEventListener('storage', syncExpediente);
+    return () => {
+      active = false;
+      window.removeEventListener('usm_records_updated', syncExpediente);
+      window.removeEventListener('storage', syncExpediente);
+    };
   }, [user]);
 
-  // Cargar guías dinámicas desde el servidor
+  const activeStageInfo = React.useMemo(() => {
+    const own = liveOwnRecord;
+    if (!own) return { stage: 1, label: 'Etapa 1: Digitalización OCR y Registro USM', hint: 'Sube tu diploma en el Escáner OCR para iniciar el expediente.' };
+    const st = String(own.status || '').toUpperCase();
+    const code = own.solicitudCode || own.solicitud_code || own.pubCode || 'USM';
+    const taquilla = own.sede_taquilla || own.sedeTaquilla || 'taquilla asignada';
+    if (own.mppreVerified || own.mppre_verified || st.includes('APOSTILL')) {
+      return { stage: 4, label: 'Etapa 4 Completada: Apostilla Electrónica MPPRE', hint: `Tu expediente (${code}) ya cuenta con Apostilla de La Haya verificable.` };
+    }
+    if (own.mppeuVerified || own.mppeu_verified || st.includes('CERTIFICAD') || st.includes('VERIFICAD')) {
+      return { stage: 3, label: 'Etapa 3: Protocolización SAREN / Solicitud de Apostilla', hint: `GTU aprobado para ${code}. Continúa con PUB SAREN o Solicitud de Apostilla.` };
+    }
+    return { stage: 2, label: 'Etapa 2: Legalización GTU (MPPEU)', hint: `Expediente ${code} en espera de cotejo físico en ${taquilla}.` };
+  }, [liveOwnRecord]);
+
+  // Cargar guías dinámicas desde el servidor preservando horarios por turno (Mañana / Tarde) y descarga de PUB
   useEffect(() => {
     dynamicDataAPI.getGuias()
       .then(data => {
@@ -104,18 +133,38 @@ const SurvivalGuide = ({ user = null, onNavigate = null }) => {
               location: g.location,
               warning: g.warning,
               image: g.image_url || '',
-              steps: (_turno) => {
-                // Map steps with icons based on index
+              steps: (selectedTurno) => {
                 const icons = [
                   <Clock color="var(--color-sienna-brown)" />,
                   <ShieldAlert color="var(--danger)" />,
                   <Navigation color="var(--warning)" />,
                   <MapPin color="var(--color-ink-black)" />,
                 ];
-                return (g.steps || []).map((s, i) => ({
-                  ...s,
-                  icon: icons[i % icons.length]
-                }));
+                return (g.steps || []).map((s, i) => {
+                  let dynamicTime = s.time;
+                  if (i === 0) {
+                    if (g.ente === 'saren') dynamicTime = selectedTurno === 'tarde' ? '12:15 PM' : '6:00 AM';
+                    else if (g.ente === 'mppre') dynamicTime = selectedTurno === 'tarde' ? '12:45 PM' : '7:30 AM';
+                  }
+                  const showPubBtn = g.ente === 'saren' && i === 1;
+                  return {
+                    ...s,
+                    time: dynamicTime,
+                    desc: showPubBtn ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
+                        <span>{s.desc}</span>
+                        <button
+                          type="button"
+                          onClick={handleDownloadBlankPUB}
+                          style={{ alignSelf: 'flex-start', background: 'var(--color-blush-peach)', color: 'var(--color-sienna-brown)', border: '1px solid rgba(93, 42, 26, 0.25)', padding: '0.45rem 1rem', borderRadius: 'var(--radius-inputs)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.84rem', fontWeight: 600 }}
+                        >
+                          <Download size={14} /> Descargar Formato PUB en Blanco
+                        </button>
+                      </div>
+                    ) : s.desc,
+                    icon: icons[i % icons.length]
+                  };
+                });
               }
             };
           });

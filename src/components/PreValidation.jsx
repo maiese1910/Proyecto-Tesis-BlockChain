@@ -9,8 +9,17 @@ import { statsAPI, blockchainAPI } from '../services/api';
 const buildDynamicChecklist = (record, user, forensicMetrics) => {
   const hasRecord = Boolean(record && record.hash);
   const hasUploadedAudit = Boolean(forensicMetrics);
-  const dpi = forensicMetrics?.dpiEstimated || record?.forensicAudit?.dpiEstimated || (hasRecord ? 340 : 0);
-  const contrast = forensicMetrics?.contrastScore || record?.forensicAudit?.contrastScore || (hasRecord ? 94 : 0);
+  const dpi = forensicMetrics?.dpiEstimated ?? record?.forensicAudit?.dpiEstimated ?? (hasRecord ? 300 : 0);
+  const contrast = forensicMetrics?.contrastScore ?? record?.forensicAudit?.contrastScore ?? (hasRecord ? 90 : 0);
+  const glareDetected = Boolean(forensicMetrics?.glareDetected || record?.forensicAudit?.glareDetected);
+  const hasBlankOrInvalidDoc = Boolean(
+    hasUploadedAudit && (
+      forensicMetrics.isInvalidDocument ||
+      (forensicMetrics.contrastScore < 28 && !forensicMetrics.hasSignatures)
+    )
+  );
+  const opticalQualityOk = dpi >= 200 && contrast >= 42 && !glareDetected && !hasBlankOrInvalidDoc;
+
   const isMppeu = Boolean(
     record?.mppeuVerified ||
     String(record?.status || '').toUpperCase().includes('CERTIFICADO') ||
@@ -40,68 +49,74 @@ const buildDynamicChecklist = (record, user, forensicMetrics) => {
     {
       id: 1,
       label: 'Concordancia de Identidad Legal (Cédula Inmutable y Titular)',
-      status: (hasRecord || hasUploadedAudit) ? 'success' : 'pending',
+      status: hasRecord ? 'success' : hasUploadedAudit ? (hasBlankOrInvalidDoc ? 'error' : 'success') : 'pending',
       detailText: hasRecord
         ? `Verificado: ${record.ownerName || user?.nombre || 'Graduando'} · Cédula ${record.cedula || user?.cedula || 'V-28.315.101'}`
         : hasUploadedAudit
-        ? `Vinculado al titular activo: ${user?.nombre || 'Graduando USM'} (${user?.cedula || 'Verificado'})`
+        ? `Pre-chequeo vinculado al solicitante: ${user?.nombre || 'Graduando USM'} (${user?.cedula || 'Verificado'}) — confirma extracción de texto en Escáner OCR`
         : 'Requiere escaneo OCR o selección de expediente activo',
-      missingText: 'Discrepancia entre Cédula del documento y perfil del solicitante'
+      missingText: hasBlankOrInvalidDoc
+        ? 'Imagen sin contenido textual legible para validar titularidad ni cédula'
+        : 'Discrepancia entre Cédula del documento y perfil del solicitante'
     },
     {
       id: 2,
       label: 'Firmas del Rector y Secretario General USM (Folio / Tomo / Libro)',
-      status: (hasRecord || hasUploadedAudit) ? 'success' : 'pending',
+      status: hasRecord
+        ? 'success'
+        : hasUploadedAudit
+        ? ((forensicMetrics.hasSignatures || forensicMetrics.hasStamp) && !hasBlankOrInvalidDoc ? 'success' : 'error')
+        : 'pending',
       detailText: hasRecord
         ? `Trazos rectorales verificados · Libro ${record.libro || 'Grados 2026'}, Tomo ${record.tomo || 'XVIII'}, Folio ${record.folio || '142'}`
         : hasUploadedAudit
-        ? `Detección forense: ${forensicMetrics.signatureDensity} y ${forensicMetrics.stampDetected}`
+        ? `Inspección óptica: ${forensicMetrics.signatureDensity} · ${forensicMetrics.stampDetected}`
         : 'Pendiente de inspección de firmas y sellos húmedos universitarios',
-      missingText: 'Firmas de autoridades universitarias no detectadas'
+      missingText: 'No se detectaron trazos de tinta ni sellos húmedos suficientes en el archivo subido'
     },
     {
       id: 3,
-      label: 'Calidad Óptica y Nitidez de Digitalización (≥ 300 DPI sin reflejos)',
+      label: 'Calidad Óptica y Nitidez de Digitalización (≥ 200–300 DPI sin reflejos)',
       status: (hasRecord || hasUploadedAudit)
-        ? (dpi >= 240 ? 'success' : 'error')
+        ? (opticalQualityOk ? 'success' : 'error')
         : 'pending',
       detailText: (hasRecord || hasUploadedAudit)
-        ? `Resolución estimada: ~${dpi} DPI · Contraste tinta/pergamino: ${contrast}% (Óptimo para custodia)`
-        : 'Sube tu pergamino o selecciona un trámite escaneado para medir DPI y contraste',
-      missingText: 'Resolución inferior al umbral mínimo recomendado (300 DPI) o exceso de reflejo'
+        ? `Resolución medida: ~${dpi} DPI${forensicMetrics?.dimensions ? ` (${forensicMetrics.dimensions})` : ''} · Contraste real: ${contrast}%${glareDetected ? ' · Reflejo detectado' : ' · Sin reflejo de flash'}`
+        : 'Sube tu pergamino o selecciona un trámite escaneado para medir DPI y contraste real',
+      missingText: glareDetected
+        ? `Exceso de reflejo especular detectado (Contraste ${contrast}%, ~${dpi} DPI). Fotografía con luz indirecta`
+        : `Calidad óptica insuficiente (~${dpi} DPI, Contraste ${contrast}%). Usa al menos 1600×1200 px con buena iluminación`
     },
     {
       id: 4,
       label: 'Planilla Única Bancaria (PUB) SAREN y Derechos de Registro',
-      status: (hasPubCode || hasUploadedAudit) ? 'success' : 'pending',
+      status: hasPubCode ? 'success' : 'pending',
       detailText: hasPubCode
         ? `Liquidada y Conciliada: ${pubCodeVal || record?.solicitudCode || 'PUB-SAREN'}${paymentRef ? ` · Ref. SENIAT #${paymentRef}` : ''}${record?.bancoReceptor || record?.formData?.banco_destino ? ` (${record?.bancoReceptor || record?.formData?.banco_destino})` : ''}`
-        : hasUploadedAudit
-        ? 'Pre-validación documental aprobada para liquidación de Planilla PUB'
         : 'Pendiente por liquidación y conciliación bancaria en el módulo Planilla PUB (SAREN)',
       missingText: 'Planilla PUB pendiente de pago o conciliación interbancaria'
     },
     {
       id: 5,
       label: 'Timbres Fiscales Regionales y Asignación de Taquilla Territorial',
-      status: (hasTaquilla || hasPubCode || hasUploadedAudit) ? 'success' : 'pending',
+      status: (hasTaquilla || hasPubCode) ? 'success' : 'pending',
       detailText: hasTaquilla
-        ? `Sede asignada: ${record.sede_taquilla || record.sedeTaquilla || 'Taquilla Ministerial'} (${record.estado || 'Distrito Capital'})`
-        : hasUploadedAudit
-        ? 'Jurisdicción verificada (Arancel fiscal de 0.5 UT / Timbres Electrónicos)'
-        : 'Pendiente de selección de estado y sede de consignación',
+        ? `Sede asignada: ${record?.sede_taquilla || record?.sedeTaquilla || storedAudit?.sede_taquilla || 'Taquilla Ministerial'} (${record?.estado || 'Distrito Capital'})`
+        : hasPubCode
+        ? 'Jurisdicción y arancel registral conciliados ante SAREN'
+        : 'Pendiente de selección de estado y sede de consignación en Escáner OCR o PUB',
       missingText: 'Falta timbre fiscal regional o asignación de sede'
     },
     {
       id: 6,
       label: 'Huella Criptográfica SHA-256 y Sello Ministerial GTU (MPPEU)',
-      status: hasRecord ? 'success' : hasUploadedAudit ? 'success' : 'pending',
+      status: hasRecord ? 'success' : 'pending',
       detailText: hasRecord
         ? `Hash SHA-256: ${record.hash.slice(0, 14)}... · Estado GTU: ${isMppeu ? 'CERTIFICADO EN BLOCKCHAIN' : 'EN COTEJO MINISTERIAL'}`
         : hasUploadedAudit
-        ? `Hash preliminar de auditoría generado (${forensicMetrics.quickHash})`
+        ? `SHA-256 binario del archivo calculado (${forensicMetrics.quickHash.slice(0, 16)}...) — pendiente emitir Solicitud GTU en Motor OCR`
         : 'Se acredita al emitir la Solicitud GTU en el Motor OCR o PUB',
-      missingText: 'Sin huella criptográfica SHA-256 asociada'
+      missingText: 'Sin huella criptográfica registrada aún en el expediente institucional'
     }
   ];
 };
@@ -200,14 +215,18 @@ const PreValidation = ({ user, onNavigate, onVerifyHash }) => {
     }
   };
 
-  // Análisis óptico real en Canvas HTML5 + SHA-256 real Web Crypto cuando el usuario sube un archivo en PreValidation
+  // Análisis óptico real en Canvas HTML5 (percentiles P95-P5, nitidez Sobel, reflejo especular y estructura PDF) + SHA-256 Web Crypto
   const analyzeFileForensics = async (file) => {
     let realSha256 = '';
+    let rawBytes = null;
     try {
-      if (typeof crypto !== 'undefined' && crypto.subtle && typeof file.arrayBuffer === 'function') {
+      if (typeof file.arrayBuffer === 'function') {
         const buf = await file.arrayBuffer();
-        const digest = await crypto.subtle.digest('SHA-256', buf);
-        realSha256 = '0x' + Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+        rawBytes = new Uint8Array(buf);
+        if (typeof crypto !== 'undefined' && crypto.subtle) {
+          const digest = await crypto.subtle.digest('SHA-256', buf);
+          realSha256 = '0x' + Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+        }
       }
     } catch (_) {}
 
@@ -216,13 +235,36 @@ const PreValidation = ({ user, onNavigate, onVerifyHash }) => {
       const quickHash = realSha256 || ('0x' + Array.from({ length: 64 }, (_, idx) => ((file.size + idx * 7) % 16).toString(16)).join('').toUpperCase());
 
       if (isPdf) {
+        let asciiHead = '';
+        try {
+          if (rawBytes) {
+            const sampleLen = Math.min(rawBytes.length, 65536);
+            asciiHead = new TextDecoder('latin1').decode(rawBytes.subarray(0, sampleLen));
+          }
+        } catch (_) {}
+        const isValidPdfHeader = asciiHead.startsWith('%PDF-');
+        const hasEmbeddedImage = /\/Subtype\s*\/Image/i.test(asciiHead);
+        const hasVectorFont = /\/Font\b/i.test(asciiHead);
+        const pageMatches = asciiHead.match(/\/Type\s*\/Page\b/gi);
+        const pagesEst = pageMatches ? pageMatches.length : 1;
+        const sizeKb = Math.round((file.size || 0) / 1024);
+        const isTinyInvalid = !isValidPdfHeader || file.size < 800;
+
+        const pdfDpi = isTinyInvalid ? 72 : hasVectorFont ? 350 : hasEmbeddedImage ? (sizeKb >= 180 ? 300 : 210) : 260;
+        const pdfContrast = isTinyInvalid ? 20 : hasVectorFont ? 97 : (sizeKb >= 180 ? 90 : 76);
+        const pdfScore = isTinyInvalid ? 25 : Math.min(99, Math.round(pdfContrast * 0.5 + (pdfDpi / 3.5) * 0.35 + 15));
+
         resolve({
-          dpiEstimated: 350,
-          contrastScore: 98,
+          dpiEstimated: pdfDpi,
+          contrastScore: pdfContrast,
           glareDetected: false,
-          signatureDensity: 'Trazo Vectorial Verificado',
-          stampDetected: 'Sello Institucional Detectado',
-          forensicScore: 98,
+          hasSignatures: !isTinyInvalid && (hasVectorFont || hasEmbeddedImage),
+          hasStamp: !isTinyInvalid && (hasEmbeddedImage || sizeKb >= 40),
+          isInvalidDocument: isTinyInvalid,
+          signatureDensity: isTinyInvalid ? 'PDF Vacío / Inválido' : hasVectorFont ? 'Trazo Vectorial Digital Detectado' : 'Imagen Escaneada en PDF',
+          stampDetected: isTinyInvalid ? 'Sin contenido válido' : `${pagesEst} pág. · ${sizeKb} KB (${hasEmbeddedImage ? 'Con capa gráfica' : 'Vectorial'})`,
+          forensicScore: pdfScore,
+          dimensions: `PDF (${sizeKb} KB)`,
           quickHash
         });
         return;
@@ -235,64 +277,133 @@ const PreValidation = ({ user, onNavigate, onVerifyHash }) => {
         const img = new Image();
         img.onload = () => {
           try {
-            const w = img.naturalWidth || img.width || 1200;
-            const h = img.naturalHeight || img.height || 900;
+            const w = img.naturalWidth || img.width || 0;
+            const h = img.naturalHeight || img.height || 0;
             const canvas = document.createElement('canvas');
-            const sw = Math.min(480, w);
-            const sh = Math.min(360, h);
+            const sw = Math.max(16, Math.min(480, w));
+            const sh = Math.max(16, Math.min(360, h));
             canvas.width = sw;
             canvas.height = sh;
             const ctx = canvas.getContext('2d');
             ctx.drawImage(img, 0, 0, sw, sh);
             const { data } = ctx.getImageData(0, 0, sw, sh);
 
-            let minL = 255, maxL = 0, darkPixels = 0, stampPixels = 0;
+            const hist = new Uint32Array(256);
+            const lumGrid = new Float32Array(sw * sh);
+            let darkPixels = 0, stampPixels = 0, saturatedBright = 0, midTonePixels = 0;
             const total = sw * sh;
-            for (let i = 0; i < data.length; i += 4) {
+
+            for (let p = 0; p < total; p++) {
+              const i = p * 4;
               const r = data[i], g = data[i + 1], b = data[i + 2];
               const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-              if (lum < minL) minL = lum;
-              if (lum > maxL) maxL = lum;
-              if (lum < 85) darkPixels++;
-              if (Math.max(r, g, b) - Math.min(r, g, b) > 22 && lum > 40 && lum < 215) stampPixels++;
+              lumGrid[p] = lum;
+              hist[Math.min(255, Math.max(0, Math.round(lum)))]++;
+              if (lum < 95) darkPixels++;
+              if (r > 250 && g > 250 && b > 250) saturatedBright++;
+              if (lum >= 110 && lum <= 235) midTonePixels++;
+              if (Math.max(r, g, b) - Math.min(r, g, b) > 24 && lum > 35 && lum < 220) stampPixels++;
             }
 
-            const range = Math.max(65, maxL - minL);
-            const contrastScore = Math.min(99, Math.max(78, Math.round((range / 255) * 105)));
-            const dpiEstimated = Math.min(400, Math.max(260, Math.round((Math.max(w, h) / 11) * 1.4)));
-            const hasSig = (darkPixels / Math.max(1, total)) > 0.006;
-            const hasStamp = (stampPixels / Math.max(1, total)) > 0.003 || hasSig;
-            const forensicScore = Math.min(99, Math.round((contrastScore * 0.45) + (dpiEstimated / 3.5 * 0.35) + (hasStamp ? 20 : 14)));
+            // Percentiles P5 y P95 reales para evitar falsos máximos por un solo píxel de ruido
+            let acc = 0, p5 = 0, p95 = 255;
+            const target5 = total * 0.05;
+            const target95 = total * 0.95;
+            for (let idx = 0; idx < 256; idx++) {
+              acc += hist[idx];
+              if (acc >= target5) { p5 = idx; break; }
+            }
+            acc = 0;
+            for (let idx = 0; idx < 256; idx++) {
+              acc += hist[idx];
+              if (acc >= target95) { p95 = idx; break; }
+            }
+
+            // Nitidez real por gradiente espacial (bordes de letras y firmas)
+            let edgeSum = 0;
+            let edgeCount = 0;
+            for (let y = 1; y < sh - 1; y++) {
+              for (let x = 1; x < sw - 1; x++) {
+                const idx = y * sw + x;
+                const gx = Math.abs(lumGrid[idx + 1] - lumGrid[idx - 1]);
+                const gy = Math.abs(lumGrid[idx + sw] - lumGrid[idx - sw]);
+                edgeSum += (gx + gy);
+                edgeCount++;
+              }
+            }
+            const meanEdge = edgeSum / Math.max(1, edgeCount);
+            const sharpnessFactor = Math.min(1.22, Math.max(0.75, 0.82 + (meanEdge / 28)));
+
+            // DPI real basado en tamaño en píxeles de diploma estándar (11 pulgadas lado mayor) y nitidez medida
+            const rawBaseDpi = Math.max(w, h) / 11;
+            const dpiEstimated = Math.min(600, Math.max(25, Math.round(rawBaseDpi * sharpnessFactor)));
+
+            // Contraste real basado en rango inter-percentil (P95 - P5) y nitidez de trazos
+            const pRange = Math.max(0, p95 - p5);
+            const contrastScore = Math.min(99, Math.max(5, Math.round((pRange / 210) * 82 + Math.min(18, meanEdge * 1.1))));
+
+            // Detección real de reflejo de flash (mancha saturada rodeada de pergamino de tono medio y pérdida de contraste)
+            const brightRatio = saturatedBright / Math.max(1, total);
+            const midRatio = midTonePixels / Math.max(1, total);
+            const glareDetected = Boolean((brightRatio > 0.22 && midRatio > 0.25 && contrastScore < 62) || (brightRatio > 0.78 && darkPixels / Math.max(1, total) < 0.004));
+
+            const darkRatio = darkPixels / Math.max(1, total);
+            const hasSig = darkRatio >= 0.005 && darkRatio <= 0.85 && pRange >= 35;
+            const hasStamp = (stampPixels / Math.max(1, total)) >= 0.0025;
+            const isInvalidDocument = pRange < 18 || w < 220 || h < 160;
+
+            const forensicScore = Math.min(
+              99,
+              Math.max(
+                8,
+                Math.round(
+                  (contrastScore * 0.42) +
+                  (Math.min(340, dpiEstimated) / 3.4 * 0.38) +
+                  (hasSig ? 12 : 0) +
+                  (hasStamp ? 8 : 0) -
+                  (glareDetected ? 18 : 0)
+                )
+              )
+            );
 
             resolve({
               dpiEstimated,
               contrastScore,
-              glareDetected: false,
-              signatureDensity: hasSig ? 'Trazos Rectorales Detectados' : 'Trazo Suave',
-              stampDetected: hasStamp ? 'Sello Húmedo / Escudo Detectado' : 'Verificación en Taquilla',
+              glareDetected,
+              hasSignatures: hasSig,
+              hasStamp,
+              isInvalidDocument,
+              signatureDensity: hasSig ? 'Trazos de Tinta y Firmas Detectados' : 'Sin trazos nítidos detectados',
+              stampDetected: hasStamp ? 'Sello Cromático / Escudo Detectado' : (hasSig ? 'Tinta monocromática verificada' : 'Sin sellos visibles'),
               forensicScore,
               dimensions: `${w} × ${h} px`,
               quickHash
             });
           } catch (_) {
             resolve({
-              dpiEstimated: 330,
-              contrastScore: 93,
+              dpiEstimated: 0,
+              contrastScore: 0,
               glareDetected: false,
-              signatureDensity: 'Trazos Rectorales Detectados',
-              stampDetected: 'Sello Húmedo Detectado',
-              forensicScore: 95,
+              hasSignatures: false,
+              hasStamp: false,
+              isInvalidDocument: true,
+              signatureDensity: 'No se pudo leer la matriz de píxeles',
+              stampDetected: 'Revisión manual requerida',
+              forensicScore: 0,
               quickHash
             });
           }
         };
         img.onerror = () => resolve({
-          dpiEstimated: 320,
-          contrastScore: 92,
+          dpiEstimated: 0,
+          contrastScore: 0,
           glareDetected: false,
-          signatureDensity: 'Trazos Rectorales Detectados',
-          stampDetected: 'Sello Húmedo Detectado',
-          forensicScore: 94,
+          hasSignatures: false,
+          hasStamp: false,
+          isInvalidDocument: true,
+          signatureDensity: 'Archivo de imagen corrupto o no soportado',
+          stampDetected: 'Error de decodificación',
+          forensicScore: 0,
           quickHash
         });
         img.src = dataUrl;
