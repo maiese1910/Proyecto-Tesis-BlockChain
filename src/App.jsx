@@ -1,17 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Sidebar from './components/Sidebar';
 import Dashboard from './components/Dashboard';
-import PreValidation from './components/PreValidation';
-import SurvivalGuide from './components/SurvivalGuide';
 import ChatBotWidget from './components/ChatBotWidget';
 import PUBForm from './components/PUBForm';
 import BlockchainVerifier from './components/BlockchainVerifier';
 import HistoryPanel from './components/HistoryPanel';
 import OCRExtractor from './components/OCRExtractor';
-import OfficialFormsPanel from './components/OfficialFormsPanel';
 import LandingPortal from './components/LandingPortal';
 import AdminApp from './AdminApp';
 import ToastNotification from './components/ToastNotification';
+import PublicPassportVerifier from './components/PublicPassportVerifier';
+import ResourcesHub from './components/ResourcesHub';
 import { statsAPI } from './services/api';
 import { supabase, authPasswordless } from './services/supabaseClient';
 
@@ -347,28 +346,12 @@ function App() {
 
   if (verifyHash) {
     return (
-      <div className="app-layout" style={{ minHeight: '100vh', background: 'var(--surface-canvas)' }}>
-        <div className="main-content" style={{ width: '100%', margin: '0 auto', maxWidth: '1040px', padding: '1.75rem 1.5rem 3rem 1.5rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.25rem', paddingBottom: '0.9rem', borderBottom: '1px solid var(--border)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-              <span style={{ fontFamily: 'var(--font-serif)', fontSize: '1.15rem', color: 'var(--color-ink-black)' }}>
-                Universidad Santa María · Verificación Pública Blockchain
-              </span>
-            </div>
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => {
-                window.location.href = window.location.pathname || '/';
-              }}
-              style={{ padding: '0.45rem 0.95rem', fontSize: '0.82rem' }}
-            >
-              ← Ir al Portal Principal
-            </button>
-          </div>
-          <BlockchainVerifier initialHash={verifyHash} />
-        </div>
-      </div>
+      <PublicPassportVerifier
+        initialHash={verifyHash}
+        onBackToPortal={() => {
+          window.location.href = window.location.pathname || '/';
+        }}
+      />
     );
   }
 
@@ -411,13 +394,19 @@ function App() {
 
         return <OCRExtractor user={user} onDataExtracted={handleOcrDataExtracted} onNavigate={setActiveTab} />;
 
+      case 'resources':
       case 'prevalidation':
-
-        return <PreValidation user={user} onNavigate={setActiveTab} onVerifyHash={handleVerifyHashInApp} />;
-
       case 'survival':
+      case 'forms':
 
-        return <SurvivalGuide user={user} onNavigate={setActiveTab} />;
+        return (
+          <ResourcesHub
+            user={user}
+            initialSubTab={activeTab === 'resources' ? 'forms' : activeTab}
+            onNavigate={setActiveTab}
+            onVerifyHash={handleVerifyHashInApp}
+          />
+        );
 
       case 'pub':
 
@@ -442,10 +431,6 @@ function App() {
           </div>
 
         );
-
-      case 'forms':
-
-        return <OfficialFormsPanel user={user} />;
 
       default:
 

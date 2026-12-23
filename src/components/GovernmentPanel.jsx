@@ -142,6 +142,21 @@ const GovernmentPanel = ({ adminData }) => {
 
   const [web3Connecting, setWeb3Connecting] = useState(false);
 
+  const [panelNotice, setPanelNotice] = useState(null);
+
+  const notifyPanel = (type, text) => {
+    setPanelNotice({ type, text });
+    setTimeout(() => {
+      setPanelNotice((cur) => (cur?.text === text ? null : cur));
+    }, 6000);
+  };
+
+  const openPassportQr = (record) => {
+    if (!record?.hash) return;
+    const proofQ = record.verificationProof ? `&v=${encodeURIComponent(record.verificationProof)}` : '';
+    window.open(`/?hash=${encodeURIComponent(record.hash)}${proofQ}`, '_blank', 'noopener,noreferrer');
+  };
+
 
 
   const connectMetaMask = async () => {
@@ -172,7 +187,7 @@ const GovernmentPanel = ({ adminData }) => {
 
     } else {
 
-      alert("MetaMask no detectado en el navegador. El panel operará con firma custodial de respaldo del servidor.");
+      notifyPanel('info', 'MetaMask no detectado. El panel operará automáticamente con firma custodial en segundo plano del servidor.');
 
     }
 
@@ -455,7 +470,7 @@ const GovernmentPanel = ({ adminData }) => {
 
       console.error("Error verifying document:", err);
 
-      alert("Error al verificar el documento.");
+      notifyPanel('error', 'Error al verificar el documento. Revisa tu sesión ministerial.');
 
     } finally {
 
@@ -519,12 +534,14 @@ const GovernmentPanel = ({ adminData }) => {
         setActiveCertHash(record.hash);
 
         if (res.onChainAnchored === false && (res.onChainReason || metamaskWarning)) {
-          alert(`Certificación GTU guardada en registro ministerial.\n\n⚠️ Pendiente de anclaje on-chain en Ethereum Sepolia:\n${metamaskWarning || res.onChainReason}`);
+          notifyPanel('warning', `Certificación GTU guardada en registro ministerial. Pendiente de anclaje Sepolia: ${metamaskWarning || res.onChainReason}`);
+        } else {
+          notifyPanel('success', `Certificación GTU (MPPEU) emitida correctamente para ${record.ownerName || record.solicitudCode || 'el expediente'}.`);
         }
       }
     } catch (err) {
       console.error("Error certificando en MPPEU:", err);
-      alert("Error al procesar la certificación en MPPEU.");
+      notifyPanel('error', 'Error al procesar la certificación en MPPEU.');
     } finally {
       setCotejoLoading(false);
     }
@@ -610,12 +627,13 @@ const GovernmentPanel = ({ adminData }) => {
             } catch (_) {}
           }
         } catch (_) {}
+        notifyPanel('success', `Apostilla de La Haya emitida (${updatedRecord.apostilleNumber}) para ${record.ownerName || 'el expediente'}.`);
       } else {
-        alert(res?.message || 'Error al emitir la Apostilla de La Haya.');
+        notifyPanel('error', res?.message || 'Error al emitir la Apostilla de La Haya.');
       }
     } catch (err) {
       console.error('Error al apostillar en MPPRE:', err);
-      alert('Error de conexión al apostillar en MPPRE: ' + (err.message || ''));
+      notifyPanel('error', 'Error de conexión al apostillar en MPPRE: ' + (err.message || ''));
     } finally {
       setApostilleLoading(null);
     }
@@ -665,7 +683,7 @@ const GovernmentPanel = ({ adminData }) => {
 
       console.error("Error apostillando en MPPRE:", err);
 
-      alert("Error al emitir la Apostilla en MPPRE.");
+      notifyPanel('error', 'Error al emitir la Apostilla en MPPRE.');
 
     } finally {
 
@@ -741,7 +759,7 @@ const GovernmentPanel = ({ adminData }) => {
 
     } catch (err) {
 
-      alert("Error al procesar el rechazo/revocación del documento.");
+      notifyPanel('error', 'Error al procesar el rechazo/revocación del documento.');
 
     } finally {
 
@@ -1122,6 +1140,33 @@ ${web3Account ? `Billetera Web3 Auditor: ${web3Account}` : 'Firma Custodial de R
     <div className="view-container" style={{ maxWidth: '1400px', width: '100%', margin: '0 auto', height: 'auto', minHeight: '100%', display: 'flex', flexDirection: 'column' }}>
 
       
+
+      {/* ─── NOTIFICACIÓN NO BLOQUEANTE DEL PANEL MINISTERIAL ─── */}
+      {panelNotice && (
+        <div style={{
+          marginBottom: '1rem',
+          padding: '0.8rem 1.15rem',
+          borderRadius: '12px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '0.75rem',
+          fontSize: '0.85rem',
+          fontWeight: 500,
+          background: panelNotice.type === 'error' ? 'rgba(185, 28, 28, 0.08)' : panelNotice.type === 'success' ? 'rgba(16, 185, 129, 0.1)' : 'var(--color-blush-peach)',
+          border: panelNotice.type === 'error' ? '1px solid rgba(185, 28, 28, 0.3)' : panelNotice.type === 'success' ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid rgba(93, 42, 26, 0.25)',
+          color: panelNotice.type === 'error' ? '#991b1b' : panelNotice.type === 'success' ? '#065f46' : 'var(--color-sienna-brown)'
+        }}>
+          <span>{panelNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setPanelNotice(null)}
+            style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', fontWeight: 700, padding: '0 0.25rem' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* ─── SELECTOR DE ROL MINISTERIAL (GTU-MPPEU Y CANCILLERÍA-MPPRE) ─── */}
 
@@ -2135,7 +2180,7 @@ ${web3Account ? `Billetera Web3 Auditor: ${web3Account}` : 'Firma Custodial de R
 
                     <button
 
-                      onClick={() => { navigator.clipboard.writeText(aiAnalysisResult); alert('Reporte copiado al portapapeles.'); }}
+                      onClick={() => { navigator.clipboard.writeText(aiAnalysisResult); notifyPanel('success', 'Reporte de auditoría copiado al portapapeles.'); }}
 
                       style={{
 
@@ -3820,6 +3865,30 @@ ${web3Account ? `Billetera Web3 Auditor: ${web3Account}` : 'Firma Custodial de R
                             >
                               <ShieldCheck size={12} /> Cert
                             </button>
+
+                            <button
+                              type="button"
+                              onClick={() => openPassportQr(record)}
+                              style={{
+                                flex: 1,
+                                padding: '0.32rem 0.45rem',
+                                background: 'var(--color-ink-black)',
+                                border: 'none',
+                                color: '#ffffff',
+                                borderRadius: 'var(--radius-pill)',
+                                cursor: 'pointer',
+                                fontWeight: 600,
+                                fontSize: '0.74rem',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '0.22rem',
+                                whiteSpace: 'nowrap'
+                              }}
+                              title="Abrir Pasaporte Público QR para proyección o escaneo"
+                            >
+                              <ExternalLink size={11} /> QR
+                            </button>
                           </div>
 
                           {/* Fila 2: Acción Ministerial de Estado */}
@@ -4622,6 +4691,48 @@ ${web3Account ? `Billetera Web3 Auditor: ${web3Account}` : 'Firma Custodial de R
                   >
 
                     <ShieldCheck size={13} /> Certificado
+
+                  </button>
+
+                  <button
+
+                    type="button"
+
+                    onClick={() => openPassportQr(record)}
+
+                    style={{
+
+                      flex: 1,
+
+                      padding: '0.45rem 0.75rem',
+
+                      background: 'var(--color-ink-black)',
+
+                      border: 'none',
+
+                      color: '#ffffff',
+
+                      borderRadius: 'var(--radius-pill)',
+
+                      cursor: 'pointer',
+
+                      fontWeight: 600,
+
+                      fontSize: '0.78rem',
+
+                      display: 'inline-flex',
+
+                      alignItems: 'center',
+
+                      justifyContent: 'center',
+
+                      gap: '0.35rem'
+
+                    }}
+
+                  >
+
+                    <ExternalLink size={13} /> Pasaporte QR
 
                   </button>
 

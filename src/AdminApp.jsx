@@ -4,7 +4,6 @@ import GovernmentPanel from './components/GovernmentPanel';
 import AdminDashboard from './components/AdminDashboard';
 import GovernmentLoginPortal from './components/GovernmentLoginPortal';
 import ToastNotification from './components/ToastNotification';
-import WalletConnect from './components/WalletConnect';
 import NotificationBell from './components/NotificationBell';
 
 const isAdminJwtValid = (token) => {
@@ -184,7 +183,6 @@ const AdminApp = () => {
                 try { sessionStorage.setItem('admin_data', JSON.stringify(updated)); } catch (_) {}
               }}
             />
-            <WalletConnect />
             <button
               onClick={handleLogout}
               style={{

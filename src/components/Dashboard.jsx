@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   FileCheck, Clock, Award, Activity, Calculator, ArrowRight,
-  Building2, Globe, Coins, Sparkles, Filter
+  Building2, Globe, Coins, Sparkles, Filter, ChevronDown, ChevronUp, ExternalLink
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import TrackingTimeline from './TrackingTimeline';
@@ -109,6 +109,10 @@ const Dashboard = ({ user, onNavigate, onVerifyHash }) => {
   const [calcDocType, setCalcDocType] = useState('titulo');
   const [calcQty, setCalcQty] = useState(1);
   const [calcRegimen, setCalcRegimen] = useState('haya'); // 'haya' | 'consular'
+
+  // Paneles secundarios plegables para reducir sobrecarga visual en la vista inicial
+  const [showLogs, setShowLogs] = useState(false);
+  const [showCalculator, setShowCalculator] = useState(false);
 
   const getStatusWeight = (status) => {
     if (!status) return 0;
@@ -362,6 +366,55 @@ const Dashboard = ({ user, onNavigate, onVerifyHash }) => {
     },
   ];
 
+  // Acción principal contextual ("Siguiente Paso Recomendado") para guiar al graduando sin sobrecarga
+  const latestDoc = localDocs[0] || null;
+  const latestSt = String(latestDoc?.status || '').toUpperCase();
+  const isLatestApostilled = Boolean(latestDoc?.mppreVerified || latestSt.includes('APOSTILL'));
+  const isLatestCertified = Boolean(latestDoc?.mppeuVerified || latestSt.includes('CERTIFICAD'));
+  const isLatestPubPaid = Boolean(latestDoc?.sarenVerified || latestDoc?.pubCode || latestDoc?.paymentReference || latestSt.includes('SAREN'));
+
+  const nextStepConfig = !latestDoc
+    ? {
+        badge: 'Paso 1 de 3',
+        title: 'Digitaliza tu Título Universitario con IA',
+        desc: 'Sube una foto o PDF de tu pergamino para extraer titular, cédula, carrera y generar su huella SHA-256 inmutable.',
+        cta: 'Digitalizar Título (IA)',
+        onClick: () => onNavigate?.('ocr'),
+        accent: 'var(--color-ink-black)',
+      }
+    : !isLatestPubPaid && !isLatestCertified && !isLatestApostilled
+    ? {
+        badge: 'Paso 2 de 3',
+        title: 'Liquida y concilia tu Planilla PUB (SAREN)',
+        desc: `Expediente ${latestDoc.solicitudCode || ''} detectado. Registra el pago bancario para avanzar a legalización GTU (MPPEU).`,
+        cta: 'Ir a Planilla PUB (SAREN)',
+        onClick: () => onNavigate?.('pub'),
+        accent: 'var(--color-ink-black)',
+      }
+    : !isLatestApostilled
+    ? {
+        badge: isLatestCertified ? 'GTU Aprobado · Paso Final' : 'En Revisión Ministerial',
+        title: isLatestCertified ? 'Verifica tu Pasaporte Público y solicita Apostilla' : 'Consulta el estado criptográfico de tu expediente',
+        desc: `Hash SHA-256 registrado: ${(latestDoc.hash || '').slice(0, 18)}... — listo para verificación pública sin MetaMask.`,
+        cta: 'Abrir Pasaporte QR',
+        onClick: () => {
+          const proofQ = latestDoc.verificationProof ? `&v=${encodeURIComponent(latestDoc.verificationProof)}` : '';
+          window.open(`/?hash=${encodeURIComponent(latestDoc.hash)}${proofQ}`, '_blank', 'noopener,noreferrer');
+        },
+        accent: '#065f46',
+      }
+    : {
+        badge: 'Completado · Apostillado',
+        title: 'Tu Pasaporte de Verificación Transfronteriza está listo',
+        desc: `Apostilla ${latestDoc.apostilleNumber || ''} emitida. Proyéctalo o compártelo para escaneo QR instantáneo desde cualquier teléfono.`,
+        cta: 'Abrir Pasaporte Público QR',
+        onClick: () => {
+          const proofQ = latestDoc.verificationProof ? `&v=${encodeURIComponent(latestDoc.verificationProof)}` : '';
+          window.open(`/?hash=${encodeURIComponent(latestDoc.hash)}${proofQ}`, '_blank', 'noopener,noreferrer');
+        },
+        accent: '#065f46',
+      };
+
   return (
     <div className="view-container">
       <div className="dashboard-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' }}>
@@ -369,8 +422,8 @@ const Dashboard = ({ user, onNavigate, onVerifyHash }) => {
           <motion.h2 initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} style={{ marginBottom: '0.45rem' }}>
             Bienvenido al Portal USM{user?.nombre ? `, ${user.nombre.split(' ')[0]}` : ''}
           </motion.h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '1rem', lineHeight: 1.55, margin: 0 }}>
-            Plataforma Descentralizada para la Verificación de Documentos y Ejecución de Procesos Administrativos ({user?.carrera || 'Ingeniería'} — {user?.semestre || '10mo Semestre'}).
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.96rem', lineHeight: 1.5, margin: 0 }}>
+            {user?.carrera || 'Ingeniería'} — {user?.semestre || '10mo Semestre'} · Verificación descentralizada con IA y Ethereum Sepolia.
           </p>
         </div>
 
@@ -401,6 +454,68 @@ const Dashboard = ({ user, onNavigate, onVerifyHash }) => {
           <NotificationBell role="student" cedula={user?.cedula || ''} />
         </motion.div>
       </div>
+
+      {/* Banner Ejecutivo: Siguiente Paso Recomendado */}
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        style={{
+          marginBottom: '1.25rem',
+          padding: '1.15rem 1.4rem',
+          background: 'var(--color-blush-peach)',
+          border: '1px solid rgba(93, 42, 26, 0.18)',
+          borderRadius: 'var(--radius-cards)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '1rem',
+          flexWrap: 'wrap'
+        }}
+      >
+        <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+          <span style={{
+            display: 'inline-block',
+            fontSize: '0.7rem',
+            fontWeight: 700,
+            textTransform: 'uppercase',
+            letterSpacing: '0.06em',
+            color: 'var(--color-sienna-brown)',
+            marginBottom: '0.25rem'
+          }}>
+            Siguiente Paso Recomendado · {nextStepConfig.badge}
+          </span>
+          <h3 style={{ margin: '0 0 0.2rem 0', fontFamily: 'var(--font-serif)', fontWeight: 400, fontSize: '1.28rem', color: 'var(--color-ink-black)' }}>
+            {nextStepConfig.title}
+          </h3>
+          <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-sienna-brown)', opacity: 0.92 }}>
+            {nextStepConfig.desc}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={nextStepConfig.onClick}
+          style={{
+            background: nextStepConfig.accent,
+            color: '#ffffff',
+            border: 'none',
+            borderRadius: 'var(--radius-pill)',
+            padding: '0.72rem 1.3rem',
+            fontSize: '0.85rem',
+            fontWeight: 600,
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.45rem',
+            whiteSpace: 'nowrap',
+            boxShadow: '0 4px 12px rgba(23, 25, 28, 0.12)'
+          }}
+        >
+          {nextStepConfig.cta.includes('Pasaporte') ? <ExternalLink size={15} /> : null}
+          {nextStepConfig.cta}
+          {!nextStepConfig.cta.includes('Pasaporte') ? <ArrowRight size={15} /> : null}
+        </button>
+      </motion.div>
 
       {/* 4 Tarjetas de Métricas */}
       <div className="stats-grid">
@@ -450,30 +565,63 @@ const Dashboard = ({ user, onNavigate, onVerifyHash }) => {
         ))}
       </div>
 
-      {/* Grid Principal: Feed Personal + Tracking de 4 Estaciones */}
-      <div className="dashboard-content-grid">
-        <motion.div
-          className="glass-panel"
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.25 }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-            <h3 style={{
-              fontFamily: 'var(--font-serif)',
-              fontSize: '1.25rem',
-              fontWeight: 400,
-              margin: 0,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.6rem',
-              color: 'var(--color-ink-black)'
-            }}>
-              <Activity size={18} color="var(--color-ink-black)" /> Bitácora de Mi Expediente
-            </h3>
+      {/* Seguimiento Principal de 4 Estaciones (Protagonista a ancho completo) */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.22 }}
+        style={{ marginBottom: '1.25rem' }}
+      >
+        <TrackingTimeline user={user} onNavigate={onNavigate} onVerifyHash={onVerifyHash} />
+      </motion.div>
 
+      {/* Panel Plegable 1: Bitácora Técnica de Mi Expediente */}
+      <motion.div
+        className="glass-panel"
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.28 }}
+        style={{ marginBottom: '1rem', padding: '1rem 1.35rem' }}
+      >
+        <button
+          type="button"
+          onClick={() => setShowLogs((prev) => !prev)}
+          style={{
+            width: '100%',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '0.75rem',
+            background: 'none',
+            border: 'none',
+            padding: 0,
+            cursor: 'pointer',
+            textAlign: 'left'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            <Activity size={18} color="var(--color-ink-black)" />
+            <span style={{ fontFamily: 'var(--font-serif)', fontSize: '1.15rem', color: 'var(--color-ink-black)' }}>
+              Bitácora de Mi Expediente
+            </span>
+            <span style={{
+              fontSize: '0.74rem',
+              fontWeight: 600,
+              color: 'var(--color-sienna-brown)',
+              background: 'var(--color-blush-peach)',
+              padding: '0.16rem 0.6rem',
+              borderRadius: 'var(--radius-pill)'
+            }}>
+              {displayAuditLogs.length} evento{displayAuditLogs.length === 1 ? '' : 's'}
+            </span>
+          </div>
+          {showLogs ? <ChevronUp size={18} color="var(--color-slate-gray)" /> : <ChevronDown size={18} color="var(--color-slate-gray)" />}
+        </button>
+
+        {showLogs && (
+          <div style={{ marginTop: '1rem' }}>
             {localDocs.length > 0 && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.75rem' }}>
                 <Filter size={13} color="var(--color-slate-gray)" />
                 <select
                   value={selectedFeedFilter}
@@ -498,97 +646,106 @@ const Dashboard = ({ user, onNavigate, onVerifyHash }) => {
                 </select>
               </div>
             )}
+
+            <div
+              ref={logContainerRef}
+              className="audit-log-container"
+              style={{
+                backgroundColor: 'var(--color-fog-white)',
+                border: '1px solid var(--border)',
+                borderRadius: 'var(--radius-inputs)',
+                padding: '1.1rem',
+                maxHeight: '280px',
+                overflowY: 'auto',
+                fontFamily: 'monospace',
+                fontSize: '0.82rem'
+              }}
+            >
+              {displayAuditLogs && displayAuditLogs.length > 0 ? (
+                <AnimatePresence initial={false}>
+                  {displayAuditLogs.slice().reverse().map((log, i) => (
+                    <motion.div
+                      key={log + i}
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      whileHover={{ x: 4, backgroundColor: '#ffffff' }}
+                      style={{
+                        padding: '0.55rem 0.5rem',
+                        borderRadius: '8px',
+                        borderBottom: '1px solid var(--border)',
+                        color: log.includes('MPPRE') || log.includes('MPPEU') ? 'var(--color-sienna-brown)' : 'var(--color-ink-black)',
+                        display: 'flex',
+                        gap: '0.6rem',
+                        alignItems: 'flex-start',
+                        wordBreak: 'break-word',
+                        transition: 'background-color 0.15s ease'
+                      }}
+                    >
+                      <span style={{ color: 'var(--color-slate-gray)', opacity: 0.8, flexShrink: 0 }}>❯</span>
+                      <span>{log}</span>
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
+              ) : (
+                <div style={{ padding: '2rem 0', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', opacity: 0.6 }}>
+                  <Activity size={28} color="var(--color-slate-gray)" style={{ marginBottom: '0.75rem' }} />
+                  <p style={{ color: 'var(--color-slate-gray)', fontSize: '0.88rem' }}>Esperando actividad en tu expediente...</p>
+                </div>
+              )}
+            </div>
           </div>
+        )}
+      </motion.div>
 
-          <div
-            ref={logContainerRef}
-            className="audit-log-container"
-            style={{
-              backgroundColor: 'var(--color-fog-white)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--radius-inputs)',
-              padding: '1.1rem',
-              height: '310px',
-              overflowY: 'auto',
-              fontFamily: 'monospace',
-              fontSize: '0.82rem'
-            }}
-          >
-            {displayAuditLogs && displayAuditLogs.length > 0 ? (
-              <AnimatePresence initial={false}>
-                {displayAuditLogs.slice().reverse().map((log, i) => (
-                  <motion.div
-                    key={log + i}
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    whileHover={{ x: 4, backgroundColor: '#ffffff' }}
-                    style={{
-                      padding: '0.55rem 0.5rem',
-                      borderRadius: '8px',
-                      borderBottom: '1px solid var(--border)',
-                      color: log.includes('MPPRE') || log.includes('MPPEU') ? 'var(--color-sienna-brown)' : 'var(--color-ink-black)',
-                      display: 'flex',
-                      gap: '0.6rem',
-                      alignItems: 'flex-start',
-                      wordBreak: 'break-word',
-                      transition: 'background-color 0.15s ease'
-                    }}
-                  >
-                    <span style={{ color: 'var(--color-slate-gray)', opacity: 0.8, flexShrink: 0 }}>❯</span>
-                    <span>{log}</span>
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-            ) : (
-              <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', opacity: 0.6 }}>
-                <Activity size={28} color="var(--color-slate-gray)" style={{ marginBottom: '0.75rem' }} />
-                <p style={{ color: 'var(--color-slate-gray)', fontSize: '0.88rem' }}>Esperando actividad en tu expediente...</p>
-              </div>
-            )}
-          </div>
-        </motion.div>
-
-        <motion.div
-          initial={{ opacity: 0, x: 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: 0.35 }}
-        >
-          <TrackingTimeline user={user} onNavigate={onNavigate} onVerifyHash={onVerifyHash} />
-        </motion.div>
-      </div>
-
-      {/* ─── CALCULADORA INTERACTIVA DE ARANCELES, TIEMPOS Y LEGALIZACIÓN (USM / SAREN / MPPEU / MPPRE) ─── */}
+      {/* Panel Plegable 2: Calculadora Interactiva de Aranceles y Tiempo de Apostilla */}
       <motion.div
         className="glass-panel"
-        initial={{ opacity: 0, y: 14 }}
+        initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.45 }}
-        style={{ marginTop: '1.5rem' }}
+        transition={{ delay: 0.34 }}
+        style={{ padding: '1rem 1.35rem' }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem' }}>
-          <div>
-            <span style={{
-              display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
-              fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase',
-              letterSpacing: '0.05em', color: 'var(--color-sienna-brown)',
-              backgroundColor: 'var(--color-blush-peach)', padding: '0.2rem 0.65rem',
-              borderRadius: 'var(--radius-pill)', marginBottom: '0.4rem'
-            }}>
-              <Calculator size={12} /> Simulador Financiero y Operativo
+        <button
+          type="button"
+          onClick={() => setShowCalculator((prev) => !prev)}
+          style={{
+            width: '100%',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '0.75rem',
+            background: 'none',
+            border: 'none',
+            padding: 0,
+            cursor: 'pointer',
+            textAlign: 'left'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            <Calculator size={18} color="var(--color-sienna-brown)" />
+            <span style={{ fontFamily: 'var(--font-serif)', fontSize: '1.15rem', color: 'var(--color-ink-black)' }}>
+              Calculadora de Aranceles y Tiempo de Apostilla
             </span>
-            <h3 style={{
-              fontFamily: 'var(--font-serif)',
-              fontSize: '1.35rem',
-              fontWeight: 400,
-              margin: 0,
-              color: 'var(--color-ink-black)'
+            <span style={{
+              fontSize: '0.74rem',
+              fontWeight: 600,
+              color: '#065f46',
+              background: 'rgba(16, 185, 129, 0.12)',
+              padding: '0.16rem 0.6rem',
+              borderRadius: 'var(--radius-pill)'
             }}>
-              Calculadora de Aranceles Fiscales y Tiempo de Apostilla
-            </h3>
-            <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', margin: '0.25rem 0 0 0' }}>
-              Estima al instante los derechos de Registro Principal (SAREN), timbres fiscales, tasa consular (MPPRE) y el ahorro de tiempo frente al trámite presencial tradicional.
-            </p>
+              Est. Bs. {grandTotalBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })} · Ahorro {totalSavedQueueHours} hrs
+            </span>
           </div>
+          {showCalculator ? <ChevronUp size={18} color="var(--color-slate-gray)" /> : <ChevronDown size={18} color="var(--color-slate-gray)" />}
+        </button>
+
+        {showCalculator && (
+        <div style={{ marginTop: '1.15rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.1rem' }}>
+          <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', margin: 0, flex: '1 1 320px' }}>
+            Estima al instante los derechos de Registro Principal (SAREN), timbres fiscales, tasa consular (MPPRE) y el ahorro de tiempo frente al trámite presencial tradicional.
+          </p>
 
           {onNavigate && (
             <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -776,6 +933,8 @@ const Dashboard = ({ user, onNavigate, onVerifyHash }) => {
             </div>
           </div>
         </div>
+        </div>
+        )}
       </motion.div>
     </div>
   );

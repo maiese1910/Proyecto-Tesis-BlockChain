@@ -1,21 +1,29 @@
 import React, { useState } from 'react';
-import { LayoutDashboard, MessageSquare, ShieldCheck, Map, FileText, ClipboardList, Link, LogOut, User, History, Brain, Settings } from 'lucide-react';
+import { LayoutDashboard, MessageSquare, FolderOpen, ClipboardList, Link, LogOut, User, History, Brain, Settings } from 'lucide-react';
 import StudentProfileModal from './StudentProfileModal';
 
 const Sidebar = ({ activeTab, setActiveTab, user, onLogout, onUpdateUser }) => {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
 
-  const menuItems = [
-    { id: 'dashboard', label: 'Panel Principal', icon: <LayoutDashboard className="icon" /> },
-    { id: 'ocr', label: 'Escaneo de Documentos (OCR)', icon: <Brain className="icon" /> },
-    { id: 'chat', label: 'Asistente Institucional', icon: <MessageSquare className="icon" /> },
-    { id: 'prevalidation', label: 'Pre-validación Documental', icon: <ShieldCheck className="icon" /> },
-    { id: 'pub', label: 'Planilla Única Bancaria (PUB)', icon: <ClipboardList className="icon" /> },
-    { id: 'history', label: 'Historial de Trámites', icon: <History className="icon" /> },
-    { id: 'blockchain', label: 'Verificar Blockchain', icon: <Link className="icon" /> },
-    { id: 'survival', label: 'Guía SAREN / MPPRE', icon: <Map className="icon" /> },
-    { id: 'forms', label: 'Planillas Oficiales', icon: <FileText className="icon" /> },
+  const flowItems = [
+    { id: 'dashboard', label: 'Mi Expediente', icon: <LayoutDashboard className="icon" /> },
+    { id: 'ocr', label: '1. Digitalizar Título (IA)', icon: <Brain className="icon" /> },
+    { id: 'pub', label: '2. Planilla PUB (SAREN)', icon: <ClipboardList className="icon" /> },
+    { id: 'blockchain', label: '3. Verificar & Blockchain', icon: <Link className="icon" /> },
   ];
+
+  const supportItems = [
+    { id: 'history', label: 'Historial y Dossier PDF', icon: <History className="icon" /> },
+    { id: 'chat', label: 'Asistente IA', icon: <MessageSquare className="icon" /> },
+    { id: 'resources', label: 'Planillas, Sedes y Auditoría', icon: <FolderOpen className="icon" /> },
+  ];
+
+  const isItemActive = (id) => {
+    if (id === 'resources') {
+      return activeTab === 'resources' || activeTab === 'forms' || activeTab === 'survival' || activeTab === 'prevalidation';
+    }
+    return activeTab === id;
+  };
 
   return (
     <div className="sidebar">
@@ -111,12 +119,40 @@ const Sidebar = ({ activeTab, setActiveTab, user, onLogout, onUpdateUser }) => {
       />
 
       <div className="nav-menu">
-        {menuItems.map((item) => (
+        <div style={{
+          fontSize: '0.67rem', fontWeight: 700, letterSpacing: '0.07em',
+          color: 'var(--color-slate-gray)', padding: '0.45rem 0.9rem 0.25rem 0.9rem',
+          textTransform: 'uppercase'
+        }}>
+          Flujo Principal
+        </div>
+        {flowItems.map((item) => (
           <div
             key={item.id}
             role="button"
             tabIndex={0}
-            className={`nav-item ${activeTab === item.id ? 'active' : ''}`}
+            className={`nav-item ${isItemActive(item.id) ? 'active' : ''}`}
+            onClick={() => setActiveTab(item.id)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveTab(item.id); } }}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+          </div>
+        ))}
+
+        <div style={{
+          fontSize: '0.67rem', fontWeight: 700, letterSpacing: '0.07em',
+          color: 'var(--color-slate-gray)', padding: '0.95rem 0.9rem 0.25rem 0.9rem',
+          textTransform: 'uppercase'
+        }}>
+          Recursos y Soporte
+        </div>
+        {supportItems.map((item) => (
+          <div
+            key={item.id}
+            role="button"
+            tabIndex={0}
+            className={`nav-item ${isItemActive(item.id) ? 'active' : ''}`}
             onClick={() => setActiveTab(item.id)}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveTab(item.id); } }}
           >

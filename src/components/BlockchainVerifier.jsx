@@ -1002,26 +1002,53 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
                           </div>
                         </div>
 
-                        {/* Botón para Abrir Certificado Oficial Digital */}
-                        <button
-                          onClick={() => setShowCertModal(true)}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.5rem',
-                            padding: '0.65rem 1.2rem',
-                            background: '#ffffff',
-                            border: '1px solid rgba(93, 42, 26, 0.25)',
-                            borderRadius: 'var(--radius-pill)',
-                            color: 'var(--color-sienna-brown)',
-                            fontWeight: 600,
-                            fontSize: '0.84rem',
-                            cursor: 'pointer',
-                            boxShadow: '0 2px 8px rgba(93, 42, 26, 0.06)'
-                          }}
-                        >
-                          <Award size={16} /> Ver Certificado Digital con QR
-                        </button>
+                        {/* Botones de Certificado y Pasaporte Público QR */}
+                        <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const cHash = result.canonicalHash || hashInput.trim();
+                              const proofQ = result.verificationProof ? `&v=${encodeURIComponent(result.verificationProof)}` : '';
+                              window.open(`/?hash=${encodeURIComponent(cHash)}${proofQ}`, '_blank', 'noopener,noreferrer');
+                            }}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.45rem',
+                              padding: '0.65rem 1.15rem',
+                              background: 'var(--color-ink-black)',
+                              border: 'none',
+                              borderRadius: 'var(--radius-pill)',
+                              color: '#ffffff',
+                              fontWeight: 600,
+                              fontSize: '0.84rem',
+                              cursor: 'pointer',
+                              boxShadow: '0 2px 10px rgba(23, 25, 28, 0.14)'
+                            }}
+                          >
+                            <ExternalLink size={15} /> Abrir Vista Pasaporte (QR Jurado)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowCertModal(true)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.5rem',
+                              padding: '0.65rem 1.2rem',
+                              background: '#ffffff',
+                              border: '1px solid rgba(93, 42, 26, 0.25)',
+                              borderRadius: 'var(--radius-pill)',
+                              color: 'var(--color-sienna-brown)',
+                              fontWeight: 600,
+                              fontSize: '0.84rem',
+                              cursor: 'pointer',
+                              boxShadow: '0 2px 8px rgba(93, 42, 26, 0.06)'
+                            }}
+                          >
+                            <Award size={16} /> Ver Certificado Digital con QR
+                          </button>
+                        </div>
                       </div>
 
                       {/* Baldosas de detalles */}
