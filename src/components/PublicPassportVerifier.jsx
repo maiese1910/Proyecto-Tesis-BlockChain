@@ -3,15 +3,17 @@ import { QRCodeSVG } from 'qrcode.react';
 import {
   ShieldCheck, CheckCircle, XCircle, ExternalLink, Copy, Check,
   Sparkles, AlertTriangle, Upload, RotateCcw, ArrowLeft, Lock,
-  Building2, Award, Globe, ChevronDown, ChevronUp, FileCheck
+  Building2, Award, Globe, ChevronDown, ChevronUp, FileCheck, RefreshCw
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { blockchainAPI } from '../services/api';
 import {
   verifyDocumentOnChain,
   verifyTransactionOnSepolia,
+  getContractStatusOnSepolia,
   isPlausibleTxHash,
   getContractAddress,
+  SEPOLIA_CHAIN_ID,
   SEPOLIA_EXPLORER_URL
 } from '../services/web3Service';
 
@@ -75,6 +77,17 @@ const PublicPassportVerifier = ({ initialHash = '', onBackToPortal }) => {
   const [result, setResult] = useState(null);
   const [copiedKey, setCopiedKey] = useState('');
   const [anchoringSilent, setAnchoringSilent] = useState(false);
+  const [recheckingRpc, setRecheckingRpc] = useState(false);
+  const [liveRpcInfo, setLiveRpcInfo] = useState({
+    checked: false,
+    contractDeployed: false,
+    blockNumber: null,
+    totalDocumentsCount: null,
+    onChainExists: false,
+    admin: null,
+    txBlockNumber: null,
+    checkedAt: null
+  });
 
   // Demostración Antifraude colapsable (Efecto Avalancha SHA-256 + Verificación física de archivo)
   const [showAntifraud, setShowAntifraud] = useState(false);
@@ -122,12 +135,15 @@ const PublicPassportVerifier = ({ initialHash = '', onBackToPortal }) => {
     }
 
     setLoading(true);
+    setRecheckingRpc(true);
     let data = null;
+    let directOnChainExists = false;
 
     // 1. Verificación directa en Smart Contract Ethereum Sepolia (0 gas, lectura pública)
     try {
       const onChain = await verifyDocumentOnChain(targetHash);
       if (onChain && onChain.exists) {
+        directOnChainExists = true;
         data = {
           exists: true,
           canonicalHash: targetHash,
@@ -206,13 +222,27 @@ const PublicPassportVerifier = ({ initialHash = '', onBackToPortal }) => {
       return;
     }
 
-    // Verificar estado en vivo de la transacción si existe un txHash plausible
-    if (isPlausibleTxHash(data.txHash, data.canonicalHash || targetHash)) {
-      try {
-        const txCheck = await verifyTransactionOnSepolia(data.txHash, data.canonicalHash || targetHash);
-        if (txCheck) data.txVerification = txCheck;
-      } catch (_) {}
-    }
+    // Verificar estado en vivo de la transacción si existe un txHash plausible y telemetría pública del nodo Sepolia
+    const effectiveContractAddr = data.contractAddress || getContractAddress();
+    const [txCheckRes, statusRes] = await Promise.all([
+      isPlausibleTxHash(data.txHash, data.canonicalHash || targetHash)
+        ? verifyTransactionOnSepolia(data.txHash, data.canonicalHash || targetHash).catch(() => null)
+        : Promise.resolve(null),
+      getContractStatusOnSepolia(effectiveContractAddr).catch(() => null),
+    ]);
+    if (txCheckRes) data.txVerification = txCheckRes;
+    const nowTime = new Date().toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    setLiveRpcInfo({
+      checked: true,
+      contractDeployed: Boolean(statusRes?.deployed),
+      blockNumber: statusRes?.blockNumber ?? null,
+      totalDocumentsCount: statusRes?.totalDocumentsCount ?? null,
+      onChainExists: Boolean(directOnChainExists || data.isOnChainSmartContract),
+      admin: statusRes?.admin || null,
+      txBlockNumber: txCheckRes?.blockNumber ?? null,
+      checkedAt: nowTime
+    });
+    setRecheckingRpc(false);
 
     setResult(data);
     setLoading(false);
@@ -659,6 +689,131 @@ const PublicPassportVerifier = ({ initialHash = '', onBackToPortal }) => {
                     >
                       {hasTx ? 'Etherscan Tx ↗' : 'Etherscan Contrato ↗'}
                     </a>
+                  </div>
+                </div>
+              </div>
+
+              {/* Respaldo Técnico On-Chain · Telemetría en Vivo de la Red Pública Ethereum Sepolia */}
+              <div style={{
+                marginTop: '1rem',
+                border: '1px solid var(--border)',
+                borderRadius: '14px',
+                padding: '1.1rem 1.25rem',
+                background: 'var(--color-fog-white)'
+              }}>
+                <div style={{
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  flexWrap: 'wrap', gap: '0.6rem', marginBottom: '0.85rem'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Globe size={16} color="var(--color-ink-black)" />
+                    <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-ink-black)' }}>
+                      Respaldo Técnico On-Chain · Red Pública Ethereum Sepolia
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={runVerification}
+                    disabled={recheckingRpc}
+                    style={{
+                      padding: '0.35rem 0.78rem',
+                      borderRadius: 'var(--radius-pill)',
+                      border: '1px solid var(--border)',
+                      background: '#ffffff',
+                      color: 'var(--color-ink-black)',
+                      fontSize: '0.74rem',
+                      fontWeight: 600,
+                      cursor: recheckingRpc ? 'wait' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem'
+                    }}
+                  >
+                    <RefreshCw size={12} className={recheckingRpc ? 'animate-spin' : undefined} />
+                    {recheckingRpc ? 'Consultando nodo...' : 'Comprobar en Vivo'}
+                  </button>
+                </div>
+
+                {/* Estado Real del Hash en Smart Contract */}
+                <div style={{
+                  marginBottom: '0.85rem',
+                  padding: '0.7rem 0.9rem',
+                  borderRadius: '10px',
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                  background: (liveRpcInfo.onChainExists || hasTx) ? 'rgba(16, 185, 129, 0.1)' : 'rgba(217, 119, 6, 0.1)',
+                  border: (liveRpcInfo.onChainExists || hasTx) ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid rgba(217, 119, 6, 0.35)',
+                  color: (liveRpcInfo.onChainExists || hasTx) ? '#065f46' : '#92400e',
+                  lineHeight: 1.45
+                }}>
+                  {(liveRpcInfo.onChainExists || hasTx) ? (
+                    <>
+                      ✓ Confirmado en Smart Contract Ethereum Sepolia
+                      {liveRpcInfo.txBlockNumber ? ` · Bloque de confirmación #${liveRpcInfo.txBlockNumber}` : ''}
+                      {hasTx && (
+                        <>
+                          {' · '}
+                          <a
+                            href={`${SEPOLIA_EXPLORER_URL}/tx/${result.txHash}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: '#065f46', textDecoration: 'underline' }}
+                          >
+                            Ver TxHash en Etherscan ↗
+                          </a>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      ⏳ Guardado en Registro Ministerial — Pendiente de escritura en bloque Sepolia.
+                      <span style={{ display: 'block', fontWeight: 400, fontSize: '0.74rem', marginTop: '0.2rem' }}>
+                        Para escribir automáticamente nuevas transacciones sin MetaMask, configura `WALLET_PRIVATE_KEY` con saldo Sepolia ETH en Vercel.
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))',
+                  gap: '0.65rem',
+                  fontSize: '0.78rem'
+                }}>
+                  <div style={{ background: '#fff', border: '1px solid var(--border)', borderRadius: '10px', padding: '0.65rem 0.8rem' }}>
+                    <div style={{ fontSize: '0.66rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: '0.18rem' }}>
+                      Tipo de Red Blockchain
+                    </div>
+                    <div style={{ fontWeight: 600, color: 'var(--color-ink-black)' }}>
+                      Red Pública Descentralizada PoS
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                      Ethereum Sepolia · Chain ID {SEPOLIA_CHAIN_ID}
+                    </div>
+                  </div>
+
+                  <div style={{ background: '#fff', border: '1px solid var(--border)', borderRadius: '10px', padding: '0.65rem 0.8rem' }}>
+                    <div style={{ fontSize: '0.66rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: '0.18rem' }}>
+                      Bloque Actual Sepolia (RPC)
+                    </div>
+                    <div style={{ fontWeight: 700, color: 'var(--color-ink-black)', fontFamily: 'monospace' }}>
+                      {liveRpcInfo.blockNumber !== null ? `#${Number(liveRpcInfo.blockNumber).toLocaleString('en-US')}` : 'Consultando...'}
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                      {liveRpcInfo.checkedAt ? `Verificado ${liveRpcInfo.checkedAt}` : 'Lectura directa sin gas'}
+                    </div>
+                  </div>
+
+                  <div style={{ background: '#fff', border: '1px solid var(--border)', borderRadius: '10px', padding: '0.65rem 0.8rem' }}>
+                    <div style={{ fontSize: '0.66rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: '0.18rem' }}>
+                      Documentos en Contrato
+                    </div>
+                    <div style={{ fontWeight: 700, color: 'var(--color-ink-black)', fontFamily: 'monospace' }}>
+                      {liveRpcInfo.totalDocumentsCount !== null ? liveRpcInfo.totalDocumentsCount : '—'}
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                      {liveRpcInfo.contractDeployed ? 'Bytecode activo en Sepolia ✓' : 'Contrato verificable en Etherscan'}
+                    </div>
                   </div>
                 </div>
               </div>

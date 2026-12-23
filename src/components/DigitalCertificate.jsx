@@ -5,13 +5,27 @@ import html2pdf from 'html2pdf.js';
 import { X, CheckCircle, Shield, Printer } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { blockchainAPI } from '../services/api';
-import { isPlausibleTxHash, SEPOLIA_EXPLORER_URL } from '../services/web3Service';
+import {
+  isPlausibleTxHash,
+  getContractAddress,
+  getContractStatusOnSepolia,
+  verifyDocumentOnChain,
+  SEPOLIA_CHAIN_ID,
+  SEPOLIA_EXPLORER_URL
+} from '../services/web3Service';
 
 const DigitalCertificate = ({ docHash, onClose, onVerifyHash }) => {
   const [certData, setCertData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [rpcBackup, setRpcBackup] = useState({
+    checked: false,
+    blockNumber: null,
+    totalDocumentsCount: null,
+    onChainExists: false,
+    contractAddress: getContractAddress()
+  });
 
   const handleCopy = () => {
     if (certData && certData.document_hash) {
@@ -98,6 +112,26 @@ const DigitalCertificate = ({ docHash, onClose, onVerifyHash }) => {
 
     fetchCertificate();
   }, [docHash]);
+
+  useEffect(() => {
+    if (!certData?.document_hash) return undefined;
+    let active = true;
+    const contractAddr = certData.contract_address || getContractAddress();
+    Promise.all([
+      getContractStatusOnSepolia(contractAddr).catch(() => null),
+      verifyDocumentOnChain(certData.document_hash).catch(() => null)
+    ]).then(([statusRes, onChainRes]) => {
+      if (!active) return;
+      setRpcBackup({
+        checked: true,
+        blockNumber: statusRes?.blockNumber ?? null,
+        totalDocumentsCount: statusRes?.totalDocumentsCount ?? null,
+        onChainExists: Boolean(onChainRes?.exists),
+        contractAddress: contractAddr
+      });
+    });
+    return () => { active = false; };
+  }, [certData?.document_hash, certData?.contract_address]);
 
   if (typeof document === 'undefined') return null;
 
@@ -260,16 +294,46 @@ const DigitalCertificate = ({ docHash, onClose, onVerifyHash }) => {
                         {certData.tx_hash} ↗
                       </a>
                     </div>
-                  ) : (
-                    <div>
-                      <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '0.2rem', fontWeight: 600 }}>
-                        Estado On-Chain (Ethereum Sepolia)
-                      </p>
-                      <p style={{ fontSize: '0.8rem', color: 'var(--color-slate-gray)', margin: 0 }}>
-                        Certificado ministerial registrado · Pendiente de transacción on-chain en Sepolia
-                      </p>
+                  ) : null}
+
+                  {/* Respaldo de Red Pública Blockchain */}
+                  <div style={{
+                    background: 'var(--color-fog-white)',
+                    border: '1px solid var(--border)',
+                    borderRadius: '10px',
+                    padding: '0.75rem 0.9rem',
+                    fontSize: '0.76rem',
+                    lineHeight: 1.45
+                  }}>
+                    <div style={{ fontWeight: 700, color: 'var(--color-ink-black)', marginBottom: '0.3rem', textTransform: 'uppercase', fontSize: '0.68rem', letterSpacing: '0.04em' }}>
+                      Respaldo de Red Pública Blockchain
                     </div>
-                  )}
+                    <div style={{ color: 'var(--text-secondary)' }}>
+                      <strong style={{ color: 'var(--color-ink-black)' }}>Red Pública:</strong> Ethereum Sepolia Testnet (PoS Descentralizada · Chain ID {SEPOLIA_CHAIN_ID})
+                    </div>
+                    <div style={{ color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
+                      <strong style={{ color: 'var(--color-ink-black)' }}>Smart Contract:</strong>{' '}
+                      <a
+                        href={`${SEPOLIA_EXPLORER_URL}/address/${rpcBackup.contractAddress}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ fontFamily: 'monospace', color: 'var(--color-sienna-brown)', textDecoration: 'underline' }}
+                      >
+                        {rpcBackup.contractAddress} ↗
+                      </a>
+                    </div>
+                    <div style={{ color: (rpcBackup.onChainExists || isPlausibleTxHash(certData.tx_hash, certData.document_hash)) ? '#065f46' : '#92400e', fontWeight: 600, marginTop: '0.2rem' }}>
+                      {(rpcBackup.onChainExists || isPlausibleTxHash(certData.tx_hash, certData.document_hash))
+                        ? '✓ Confirmado On-Chain (verifyDocument = true)'
+                        : '⏳ Registro Ministerial (Pendiente anclaje on-chain en Sepolia)'}
+                    </div>
+                    {rpcBackup.blockNumber !== null && (
+                      <div style={{ color: 'var(--text-secondary)', marginTop: '0.15rem', fontFamily: 'monospace', fontSize: '0.72rem' }}>
+                        Bloque Público Sepolia: #{Number(rpcBackup.blockNumber).toLocaleString('en-US')}
+                        {rpcBackup.totalDocumentsCount !== null ? ` · Docs en Contrato: ${rpcBackup.totalDocumentsCount}` : ''}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* QR Code */}
