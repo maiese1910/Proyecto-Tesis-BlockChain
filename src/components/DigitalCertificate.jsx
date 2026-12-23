@@ -225,166 +225,212 @@ const DigitalCertificate = ({ docHash, onClose, onVerifyHash }) => {
               <p>{error}</p>
             </div>
           ) : (
-            <div id="printable-certificate">
+            <div id="printable-certificate" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
               {/* Header del Certificado */}
-              <div style={{ textAlign: 'center', borderBottom: '1px solid var(--border)', paddingBottom: '1.5rem', marginBottom: '1.5rem' }}>
-                <p style={{ color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '2px', fontSize: '0.78rem', marginBottom: '0.5rem', fontWeight: 600 }}>
+              <div style={{ textAlign: 'center', borderBottom: '1px solid var(--border)', paddingBottom: '1.25rem' }}>
+                <p style={{ color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '1.6px', fontSize: '0.74rem', margin: '0 0 0.4rem 0', fontWeight: 600 }}>
                   {certData.institution}
                 </p>
-                <h2 style={{ fontSize: '1.6rem', color: 'var(--color-ink-black)', fontFamily: 'var(--font-serif)', fontWeight: 500, margin: '0 0 1rem 0' }}>
+                <h2 style={{ fontSize: '1.55rem', color: 'var(--color-ink-black)', fontFamily: 'var(--font-serif)', fontWeight: 500, margin: '0 0 0.8rem 0' }}>
                   {certData.title}
                 </h2>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', background: 'var(--color-blush-peach)', color: 'var(--color-sienna-brown)', border: '1px solid rgba(93, 42, 26, 0.2)', padding: '0.4rem 1rem', borderRadius: 'var(--radius-pill)', fontWeight: '600', fontSize: '0.88rem' }}>
-                  <CheckCircle size={16} /> {certData.blockchain_status}
+                <div style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  background: certData.is_revoked ? 'rgba(185, 28, 28, 0.08)' : (rpcBackup.onChainExists || isPlausibleTxHash(certData.tx_hash, certData.document_hash)) ? '#ecfdf5' : 'var(--color-fog-white)',
+                  color: certData.is_revoked ? 'var(--danger)' : (rpcBackup.onChainExists || isPlausibleTxHash(certData.tx_hash, certData.document_hash)) ? '#065f46' : 'var(--color-ink-black)',
+                  border: certData.is_revoked ? '1px solid rgba(185, 28, 28, 0.3)' : (rpcBackup.onChainExists || isPlausibleTxHash(certData.tx_hash, certData.document_hash)) ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid var(--border)',
+                  padding: '0.38rem 1rem',
+                  borderRadius: 'var(--radius-pill)',
+                  fontWeight: 600,
+                  fontSize: '0.82rem'
+                }}>
+                  <CheckCircle size={15} /> {certData.blockchain_status}
                 </div>
               </div>
 
-              {/* Cuerpo del Certificado - Grid Responsivo */}
-              <div className="cert-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '2rem', alignItems: 'center' }}>
-                
-                {/* Datos del Graduando y Registro */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.2rem' }}>
-                  <div>
-                    <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '0.2rem', fontWeight: 600 }}>Titular del Documento</p>
-                    <p style={{ fontSize: '1.25rem', fontWeight: '600', color: 'var(--color-ink-black)', margin: 0 }}>{certData.owner}</p>
-                  </div>
-                  
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.2rem' }}>
-                    <div>
-                      <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '0.2rem', fontWeight: 600 }}>Cédula de Identidad</p>
-                      <p style={{ fontSize: '1rem', fontWeight: '500', color: 'var(--color-ink-black)', margin: 0 }}>{certData.id_number}</p>
-                    </div>
-                    <div>
-                      <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '0.2rem', fontWeight: 600 }}>Tipo de Trámite</p>
-                      <p style={{ fontSize: '1rem', fontWeight: '500', color: 'var(--color-ink-black)', margin: 0 }}>{certData.document_type}</p>
-                    </div>
-                  </div>
+              {/* Bloque 1: QR Centrado y Limpio (Sin dividir la página) */}
+              <div style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.7rem',
+                padding: '1.25rem 1rem',
+                background: 'var(--color-fog-white)',
+                border: '1px solid var(--border)',
+                borderRadius: '14px'
+              }}>
+                <div style={{ background: '#ffffff', padding: '0.75rem', borderRadius: '12px', border: '1px solid var(--border)' }}>
+                  <QRCodeSVG
+                    value={certData.qr_link || `${window.location.origin}/?hash=${certData.document_hash}`}
+                    size={172}
+                    bgColor="#ffffff"
+                    fgColor="#17191c"
+                    level="M"
+                  />
+                </div>
+                <p style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', textAlign: 'center', fontWeight: 500, margin: 0 }}>
+                  Escanea este código QR para verificar la autenticidad en Ethereum Sepolia
+                </p>
+              </div>
 
-                  <div>
-                    <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '0.2rem', fontWeight: 600 }}>Fecha de Registro Blockchain</p>
-                    <p style={{ fontSize: '1rem', fontWeight: '500', color: 'var(--color-ink-black)', margin: 0 }}>{certData.registration_date}</p>
-                  </div>
-                  
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-                      <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', margin: 0, fontWeight: 600 }}>Hash Criptográfico (SHA-256)</p>
-                      <button 
-                        onClick={handleCopy}
-                        style={{ background: 'transparent', border: 'none', color: 'var(--color-sienna-brown)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: '600' }}
-                      >
-                        {copied ? '¡Copiado!' : 'Copiar'}
-                      </button>
-                    </div>
-                    <p style={{ fontFamily: 'monospace', fontSize: '0.8rem', color: 'var(--color-ink-black)', wordBreak: 'break-all', background: 'var(--color-fog-white)', border: '1px solid var(--border)', padding: '0.6rem 0.75rem', borderRadius: '8px', margin: 0 }}>
-                      {certData.document_hash}
+              {/* Bloque 2: Datos Principales del Titular a Ancho Completo */}
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                gap: '0.85rem'
+              }}>
+                <div style={{ gridColumn: '1 / -1', background: '#ffffff', border: '1px solid var(--border)', borderRadius: '10px', padding: '0.85rem 1rem' }}>
+                  <p style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.2rem 0', fontWeight: 700 }}>
+                    Titular del Documento
+                  </p>
+                  <p style={{ fontSize: '1.18rem', fontWeight: 600, color: 'var(--color-ink-black)', margin: 0 }}>
+                    {certData.owner}
+                  </p>
+                </div>
+
+                <div style={{ background: '#ffffff', border: '1px solid var(--border)', borderRadius: '10px', padding: '0.85rem 1rem' }}>
+                  <p style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.2rem 0', fontWeight: 700 }}>
+                    Cédula de Identidad
+                  </p>
+                  <p style={{ fontSize: '0.96rem', fontWeight: 600, color: 'var(--color-ink-black)', margin: 0 }}>
+                    {certData.id_number}
+                  </p>
+                </div>
+
+                <div style={{ background: '#ffffff', border: '1px solid var(--border)', borderRadius: '10px', padding: '0.85rem 1rem' }}>
+                  <p style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.2rem 0', fontWeight: 700 }}>
+                    Fecha de Registro Blockchain
+                  </p>
+                  <p style={{ fontSize: '0.96rem', fontWeight: 600, color: 'var(--color-ink-black)', margin: 0 }}>
+                    {certData.registration_date}
+                  </p>
+                </div>
+
+                <div style={{ gridColumn: '1 / -1', background: '#ffffff', border: '1px solid var(--border)', borderRadius: '10px', padding: '0.85rem 1rem' }}>
+                  <p style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.2rem 0', fontWeight: 700 }}>
+                    Tipo de Trámite
+                  </p>
+                  <p style={{ fontSize: '0.96rem', fontWeight: 500, color: 'var(--color-ink-black)', margin: 0 }}>
+                    {certData.document_type}
+                  </p>
+                </div>
+              </div>
+
+              {/* Bloque 3: Huella Criptográfica y Transacción On-Chain (Ancho Completo) */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
+                    <p style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', margin: 0, fontWeight: 700 }}>
+                      Hash Criptográfico (SHA-256)
                     </p>
+                    <button
+                      onClick={handleCopy}
+                      style={{ background: 'transparent', border: 'none', color: '#065f46', cursor: 'pointer', fontSize: '0.76rem', fontWeight: 600 }}
+                    >
+                      {copied ? 'Copiado' : 'Copiar'}
+                    </button>
                   </div>
+                  <p style={{ fontFamily: 'monospace', fontSize: '0.78rem', color: 'var(--color-ink-black)', wordBreak: 'break-all', background: 'var(--color-fog-white)', border: '1px solid var(--border)', padding: '0.65rem 0.85rem', borderRadius: '8px', margin: 0 }}>
+                    {certData.document_hash}
+                  </p>
+                </div>
 
-                  {isPlausibleTxHash(certData.tx_hash, certData.document_hash) ? (
-                    <div>
-                      <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '0.2rem', fontWeight: 600 }}>
-                        Transacción en Ethereum Sepolia
-                      </p>
+                {isPlausibleTxHash(certData.tx_hash, certData.document_hash) && (
+                  <div>
+                    <p style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.25rem 0', fontWeight: 700 }}>
+                      Transacción en Ethereum Sepolia
+                    </p>
+                    <div style={{ background: '#ecfdf5', border: '1px solid rgba(16, 185, 129, 0.3)', padding: '0.65rem 0.85rem', borderRadius: '8px' }}>
                       <a
                         href={`${SEPOLIA_EXPLORER_URL}/tx/${certData.tx_hash}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        style={{ fontFamily: 'monospace', fontSize: '0.8rem', color: 'var(--color-sienna-brown)', wordBreak: 'break-all', textDecoration: 'underline' }}
+                        style={{ fontFamily: 'monospace', fontSize: '0.78rem', color: '#065f46', fontWeight: 600, wordBreak: 'break-all', textDecoration: 'underline' }}
                       >
                         {certData.tx_hash} ↗
                       </a>
                     </div>
-                  ) : null}
+                  </div>
+                )}
 
-                  {/* Respaldo de Red Pública Blockchain */}
-                  <div style={{
-                    background: 'var(--color-fog-white)',
-                    border: '1px solid var(--border)',
-                    borderRadius: '10px',
-                    padding: '0.75rem 0.9rem',
-                    fontSize: '0.76rem',
-                    lineHeight: 1.45
-                  }}>
-                    <div style={{ fontWeight: 700, color: 'var(--color-ink-black)', marginBottom: '0.3rem', textTransform: 'uppercase', fontSize: '0.68rem', letterSpacing: '0.04em' }}>
-                      Respaldo de Red Pública Blockchain
-                    </div>
+                {/* Respaldo de Red Pública Blockchain */}
+                <div style={{
+                  background: 'var(--color-fog-white)',
+                  border: '1px solid var(--border)',
+                  borderRadius: '10px',
+                  padding: '0.9rem 1rem',
+                  fontSize: '0.78rem',
+                  lineHeight: 1.5
+                }}>
+                  <div style={{ fontWeight: 700, color: 'var(--color-ink-black)', marginBottom: '0.45rem', textTransform: 'uppercase', fontSize: '0.68rem', letterSpacing: '0.05em' }}>
+                    Respaldo de Red Pública Blockchain
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.45rem 1.25rem' }}>
                     <div style={{ color: 'var(--text-secondary)' }}>
-                      <strong style={{ color: 'var(--color-ink-black)' }}>Red Pública:</strong> Ethereum Sepolia Testnet (PoS Descentralizada · Chain ID {SEPOLIA_CHAIN_ID})
+                      <strong style={{ color: 'var(--color-ink-black)' }}>Red Pública:</strong> Ethereum Sepolia Testnet (PoS · Chain ID {SEPOLIA_CHAIN_ID})
                     </div>
-                    <div style={{ color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
+                    <div style={{ color: (rpcBackup.onChainExists || isPlausibleTxHash(certData.tx_hash, certData.document_hash)) ? '#065f46' : '#92400e', fontWeight: 600 }}>
+                      {(rpcBackup.onChainExists || isPlausibleTxHash(certData.tx_hash, certData.document_hash))
+                        ? 'Confirmado On-Chain (verifyDocument = true)'
+                        : 'Registro Ministerial (Pendiente anclaje on-chain)'}
+                    </div>
+                    <div style={{ color: 'var(--text-secondary)', wordBreak: 'break-all', gridColumn: '1 / -1' }}>
                       <strong style={{ color: 'var(--color-ink-black)' }}>Smart Contract:</strong>{' '}
                       <a
                         href={`${SEPOLIA_EXPLORER_URL}/address/${rpcBackup.contractAddress}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        style={{ fontFamily: 'monospace', color: 'var(--color-sienna-brown)', textDecoration: 'underline' }}
+                        style={{ fontFamily: 'monospace', color: '#065f46', textDecoration: 'underline' }}
                       >
                         {rpcBackup.contractAddress} ↗
                       </a>
                     </div>
-                    <div style={{ color: (rpcBackup.onChainExists || isPlausibleTxHash(certData.tx_hash, certData.document_hash)) ? '#065f46' : '#92400e', fontWeight: 600, marginTop: '0.2rem' }}>
-                      {(rpcBackup.onChainExists || isPlausibleTxHash(certData.tx_hash, certData.document_hash))
-                        ? '✓ Confirmado On-Chain (verifyDocument = true)'
-                        : '⏳ Registro Ministerial (Pendiente anclaje on-chain en Sepolia)'}
-                    </div>
                     {rpcBackup.blockNumber !== null && (
-                      <div style={{ color: 'var(--text-secondary)', marginTop: '0.15rem', fontFamily: 'monospace', fontSize: '0.72rem' }}>
+                      <div style={{ color: 'var(--text-secondary)', fontFamily: 'monospace', fontSize: '0.74rem', gridColumn: '1 / -1' }}>
                         Bloque Público Sepolia: #{Number(rpcBackup.blockNumber).toLocaleString('en-US')}
-                        {rpcBackup.totalDocumentsCount !== null ? ` · Docs en Contrato: ${rpcBackup.totalDocumentsCount}` : ''}
+                        {rpcBackup.totalDocumentsCount !== null ? ` · Documentos en Contrato: ${rpcBackup.totalDocumentsCount}` : ''}
                       </div>
                     )}
                   </div>
                 </div>
-
-                {/* QR Code */}
-                <div className="cert-qr-section" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.85rem', background: 'var(--color-fog-white)', border: '1px solid var(--border)', padding: '1.5rem', borderRadius: '12px' }}>
-                  <QRCodeSVG 
-                    value={certData.qr_link || `${window.location.origin}/?hash=${certData.document_hash}`} 
-                    size={160}
-                    bgColor={"#ffffff"}
-                    fgColor={"#17191c"}
-                    level={"Q"}
-                  />
-                  <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textAlign: 'center', fontWeight: '500', maxWidth: '160px', margin: 0 }}>
-                    Escanear para verificar en Blockchain
-                  </p>
-                </div>
               </div>
 
               {/* Botones de acción */}
-              <div className="cert-actions" style={{ display: 'flex', gap: '1rem', marginTop: '2.2rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-                <button 
+              <div className="cert-actions" style={{ display: 'flex', gap: '0.85rem', marginTop: '0.5rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+                <button
                   onClick={() => {
                     const element = document.getElementById('printable-certificate');
                     const opt = {
-                      margin:       10,
-                      filename:     `Certificado_Blockchain_${certData.id_number}.pdf`,
-                      image:        { type: 'jpeg', quality: 0.98 },
-                      html2canvas:  { scale: 2 },
-                      jsPDF:        { unit: 'mm', format: 'a4', orientation: 'landscape' }
+                      margin: 10,
+                      filename: `Certificado_Blockchain_${certData.id_number}.pdf`,
+                      image: { type: 'jpeg', quality: 0.98 },
+                      html2canvas: { scale: 2 },
+                      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
                     };
                     html2pdf().set(opt).from(element).save();
                   }}
-                  className="btn-ghost" 
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.75rem 1.4rem' }}
+                  className="btn-ghost"
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.7rem 1.35rem' }}
                 >
-                  <Printer size={18} /> Descargar PDF Oficial
+                  <Printer size={17} /> Descargar PDF Oficial
                 </button>
 
-                <button 
+                <button
                   onClick={() => {
                     if (onVerifyHash) {
                       onVerifyHash(certData.document_hash);
                       onClose && onClose();
                     }
                   }}
-                  className="send-btn" 
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.75rem 1.4rem' }}
+                  className="send-btn"
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.7rem 1.35rem' }}
                 >
-                  <Shield size={18} /> Verificar Hash Criptográfico
+                  <Shield size={17} /> Verificar Hash Criptográfico
                 </button>
               </div>
-
             </div>
           )}
         </div>
