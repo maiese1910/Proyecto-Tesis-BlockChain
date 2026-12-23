@@ -612,8 +612,8 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
             border: contractStatus.readyForCustodialAnchoring ? '1px solid #a7f3d0' : '1px solid rgba(93, 42, 26, 0.2)'
           }}>
             {contractStatus.readyForCustodialAnchoring
-              ? '⚡ Firma Institucional Automática (Sin MetaMask)'
-              : '🛡️ Verificación Pública Sin Billetera (Gasless)'}
+              ? 'Firma Institucional Automática (Sin MetaMask)'
+              : 'Verificación Pública Sin Billetera (Gasless)'}
           </span>
           {contractStatus.deployed && contractAddr && !isPlaceholderAddress(contractAddr) && (
             <a
@@ -944,14 +944,13 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
 
                   return (
                     <motion.div
-                      className="card-peach"
                       whileHover={{ y: -3, scale: 1.005 }}
                       style={{
                         padding: '2.25rem',
                         borderRadius: 'var(--radius-cards)',
-                        border: '1px solid rgba(93, 42, 26, 0.15)',
-                        backgroundColor: 'var(--color-blush-peach)',
-                        color: 'var(--color-sienna-brown)',
+                        border: '1px solid rgba(16, 185, 129, 0.35)',
+                        backgroundColor: '#ecfdf5',
+                        color: '#065f46',
                         overflow: 'hidden'
                       }}
                     >
@@ -963,7 +962,7 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
                         flexWrap: 'wrap',
                         gap: '1.25rem',
                         marginBottom: '1.75rem',
-                        borderBottom: '1px solid rgba(93, 42, 26, 0.15)',
+                        borderBottom: '1px solid rgba(16, 185, 129, 0.2)',
                         paddingBottom: '1.5rem'
                       }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
@@ -975,15 +974,15 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            border: '1px solid rgba(93, 42, 26, 0.2)'
+                            border: '1px solid rgba(16, 185, 129, 0.3)'
                           }}>
-                            <CheckCircle size={26} color="var(--color-sienna-brown)" />
+                            <CheckCircle size={26} color="#059669" />
                           </div>
                           <div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                               <h3 style={{
                                 fontFamily: 'var(--font-serif)',
-                                color: 'var(--color-sienna-brown)',
+                                color: '#065f46',
                                 margin: 0,
                                 fontSize: '1.45rem',
                                 fontWeight: 400,
@@ -991,12 +990,21 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
                               }}>
                                 Documento Auténtico e Inmutable
                               </h3>
-                              <span className="badge-validated" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                                <Sparkles size={12} />
+                              <span style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                padding: '0.24rem 0.72rem',
+                                borderRadius: 'var(--radius-pill)',
+                                fontSize: '0.74rem',
+                                fontWeight: 600,
+                                backgroundColor: '#d1fae5',
+                                color: '#065f46',
+                                border: '1px solid rgba(16, 185, 129, 0.32)'
+                              }}>
                                 {result.isOnChainSmartContract ? 'Smart Contract Sepolia' : 'Certificado Criptográfico'}
                               </span>
                             </div>
-                            <p style={{ color: 'var(--color-sienna-brown)', opacity: 0.9, fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
+                            <p style={{ color: '#047857', fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
                               El hash coincide matemáticamente con el registro distribuido inmutable.
                             </p>
                           </div>
@@ -1037,13 +1045,13 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
                               gap: '0.5rem',
                               padding: '0.65rem 1.2rem',
                               background: '#ffffff',
-                              border: '1px solid rgba(93, 42, 26, 0.25)',
+                              border: '1px solid rgba(16, 185, 129, 0.35)',
                               borderRadius: 'var(--radius-pill)',
-                              color: 'var(--color-sienna-brown)',
+                              color: '#065f46',
                               fontWeight: 600,
                               fontSize: '0.84rem',
                               cursor: 'pointer',
-                              boxShadow: '0 2px 8px rgba(93, 42, 26, 0.06)'
+                              boxShadow: '0 2px 8px rgba(6, 95, 70, 0.06)'
                             }}
                           >
                             <Award size={16} /> Ver Certificado Digital con QR
@@ -1070,14 +1078,13 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
                               backgroundColor: '#ffffff',
                               padding: '1.1rem',
                               borderRadius: 'var(--radius-inputs)',
-                              border: '1px solid rgba(93, 42, 26, 0.12)',
-                              boxShadow: '0 2px 8px rgba(93, 42, 26, 0.05)'
+                              border: '1px solid rgba(16, 185, 129, 0.2)',
+                              boxShadow: '0 2px 8px rgba(6, 95, 70, 0.04)'
                             }}
                           >
                             <p style={{
                               fontSize: '0.72rem',
-                              color: 'var(--color-sienna-brown)',
-                              opacity: 0.75,
+                              color: '#047857',
                               textTransform: 'uppercase',
                               letterSpacing: '0.04em',
                               fontWeight: 600,
@@ -1087,7 +1094,7 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
                             </p>
                             <p style={{
                               fontWeight: 600,
-                              color: 'var(--color-sienna-brown)',
+                              color: 'var(--color-ink-black)',
                               fontSize: '0.98rem',
                               margin: 0
                             }}>
@@ -1101,8 +1108,7 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
                             <p style={{
                               fontSize: '0.72rem',
-                              color: 'var(--color-sienna-brown)',
-                              opacity: 0.75,
+                              color: '#047857',
                               textTransform: 'uppercase',
                               letterSpacing: '0.04em',
                               fontWeight: 600,
@@ -1115,7 +1121,7 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
                               style={{
                                 background: 'transparent',
                                 border: 'none',
-                                color: 'var(--color-sienna-brown)',
+                                color: '#065f46',
                                 cursor: 'pointer',
                                 fontSize: '0.76rem',
                                 fontWeight: 600,
@@ -1129,14 +1135,14 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
                           </div>
                           <div style={{
                             backgroundColor: '#ffffff',
-                            border: '1px solid rgba(93, 42, 26, 0.12)',
+                            border: '1px solid rgba(16, 185, 129, 0.2)',
                             padding: '0.85rem 1.15rem',
                             borderRadius: 'var(--radius-inputs)'
                           }}>
                             <code style={{
                               fontFamily: 'monospace',
                               fontSize: '0.84rem',
-                              color: 'var(--color-sienna-brown)',
+                              color: 'var(--color-ink-black)',
                               wordBreak: 'break-all'
                             }}>
                               {hashInput.trim()}
@@ -1148,8 +1154,7 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
                         <div style={{ gridColumn: '1 / -1' }}>
                           <p style={{
                             fontSize: '0.72rem',
-                            color: 'var(--color-sienna-brown)',
-                            opacity: 0.75,
+                            color: '#047857',
                             textTransform: 'uppercase',
                             letterSpacing: '0.04em',
                             fontWeight: 600,
@@ -1163,7 +1168,7 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
                             justifyContent: 'space-between',
                             gap: '1rem',
                             backgroundColor: '#ffffff',
-                            border: '1px solid rgba(93, 42, 26, 0.12)',
+                            border: '1px solid rgba(16, 185, 129, 0.2)',
                             padding: '0.85rem 1.15rem',
                             borderRadius: 'var(--radius-inputs)',
                             flexWrap: 'wrap'
@@ -1172,7 +1177,7 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
                               flex: '1 1 260px',
                               fontFamily: 'monospace',
                               fontSize: '0.84rem',
-                              color: hasVerifiedSepoliaTx || result.isOnChainSmartContract ? '#047857' : 'var(--color-sienna-brown)',
+                              color: hasVerifiedSepoliaTx || result.isOnChainSmartContract ? '#047857' : 'var(--color-ink-black)',
                               fontWeight: hasVerifiedSepoliaTx || result.isOnChainSmartContract ? 600 : 400,
                               wordBreak: 'break-all'
                             }}>
@@ -1352,7 +1357,7 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.85rem', marginBottom: '1rem' }}>
               <div>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-sienna-brown)', backgroundColor: 'var(--color-blush-peach)', padding: '0.2rem 0.65rem', borderRadius: 'var(--radius-pill)', marginBottom: '0.4rem' }}>
-                  <Sparkles size={12} /> Laboratorio de Integridad Criptográfica
+                  Laboratorio de Integridad Criptográfica
                 </span>
                 <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.3rem', fontWeight: 400, margin: 0, color: 'var(--color-ink-black)' }}>
                   Demostrador de Efecto Avalancha SHA-256 (Detección de Adulteración)

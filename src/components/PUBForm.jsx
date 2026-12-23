@@ -114,9 +114,13 @@ const validators = {
     return null;
   },
   telefono: (v) => {
-    const cleaned = String(v || '').replace(/[-\s]/g, '').trim();
-    if (!VALID_VE_PHONE_RE.test(cleaned))
-      return 'Operadora o formato inválido (prefijos válidos: 0412, 0422, 0414, 0424, 0416, 0426, 0212...). Ej: **0414-1234567**.';
+    const cleaned = String(v || '').replace(/[-\s()]/g, '').trim();
+    if (!VALID_VE_PHONE_RE.test(cleaned)) {
+      if (/^0(412|422|414|424|416|426|2\d{2})\d{8,}$/.test(cleaned)) {
+        return `El número tiene ${cleaned.length} dígitos. En Venezuela debe tener 11 dígitos (prefijo + 7 dígitos, sin dígitos extra al final). Ej: **0414-1234567**.`;
+      }
+      return 'Operadora o formato inválido (11 dígitos: 0412, 0422, 0414, 0424, 0416, 0426, 0212...). Ej: **0414-1234567**.';
+    }
     return null;
   },
   correo: (v) => {
@@ -1128,7 +1132,7 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
                   cursor: 'pointer'
                 }}
               >
-                ⚡ Pasarela Rápida
+                Pasarela Rápida
               </button>
               <button
                 type="button"
@@ -1544,12 +1548,11 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
                       backgroundColor: isPaid ? '#059669' : 'var(--color-ink-black)'
                     }}
                   >
-                    <Sparkles size={17} />
                     {isConciliating
                       ? 'Conciliando pago con Cámara de Compensación SENIAT / SAREN...'
                       : isPaid
-                      ? '✓ Pago Conciliado y Sincronizado (Actualizar / Re-Anclar)'
-                      : '⚡ Registrar Pago Bancario (Simulación Pasarela Tesorería Nacional)'}
+                      ? 'Pago Conciliado y Sincronizado (Actualizar / Re-Anclar)'
+                      : 'Registrar Pago Bancario (Simulación Pasarela Tesorería Nacional)'}
                   </button>
                 </div>
               </div>
