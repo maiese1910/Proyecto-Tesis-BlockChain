@@ -531,7 +531,7 @@ class _LazyWeb3Proxy:
 w3 = _LazyWeb3Proxy()
 
 
-DEFAULT_DEPLOYED_SEPOLIA_CONTRACT = "0x6757261B438bd140F15C602fA0148092BAae7733"
+DEFAULT_DEPLOYED_SEPOLIA_CONTRACT = "0x8FA6F6be7A59606a35C9D316Ebe88497DD97a504"
 CONTRACT_CACHE_FILE = os.path.join(tempfile.gettempdir(), "usm_contract_address.txt")
 
 def get_current_contract_address() -> str:

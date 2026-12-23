@@ -62,7 +62,7 @@ export const isPlausibleTxHash = (txHash, docHash = null) => {
   return true;
 };
 
-export const DEFAULT_DEPLOYED_CONTRACT_ADDRESS = '0x6757261B438bd140F15C602fA0148092BAae7733';
+export const DEFAULT_DEPLOYED_CONTRACT_ADDRESS = '0x8FA6F6be7A59606a35C9D316Ebe88497DD97a504';
 
 export const getContractAddress = () => {
   const fromEnv = normalizeAddress(import.meta.env.VITE_CONTRACT_ADDRESS);
