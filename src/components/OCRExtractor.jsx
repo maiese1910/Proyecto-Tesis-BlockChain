@@ -268,8 +268,12 @@ const preprocessImageCanvas = (imageSrc) => {
         const d = imgData.data;
         const gray = new Uint8Array(w * h);
 
+        // Preservar tanto tinta negra como iniciales góticas en rojo/azul (ej. títulos UCV con capitales rojas)
         for (let i = 0, p = 0; i < d.length; i += 4, p++) {
-          gray[p] = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+          const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          const minCh = Math.min(d[i], d[i + 1], d[i + 2]);
+          const isColoredInk = (Math.max(d[i], d[i + 1], d[i + 2]) - minCh) > 45 && minCh < 150;
+          gray[p] = Math.round(isColoredInk ? Math.min(lum, minCh * 1.15) : lum);
         }
 
         // Estimar iluminación de fondo por bloques 28x28 (media de píxeles claros por celda)
@@ -511,7 +515,7 @@ const cropCentralBodyCanvas = (imageSrc, includeMarginsForCedula = false) => {
 
     // 3. Titular / Graduando Universal (ULA, UCV, USM, USMA, LUZ, UC, UPEL, etc.) — NUNCA autocompletar con datos de sesión ajenos al diploma
     let titular = null;
-    const HEADER_NOISE_RE = /\b(?:rep[uú]blica|bolivariana|venezuela|panam[aá]|universidad|universidab|instituto|colegio|facultad|facultab|escuela|rector|rectora|vicerrector|secretar[ií][oa]|decano|decana|registrador|ministerio|poder\s+popular|consejo|diploma|grado\s+acad[eé]mico|autoridad|autoridades|leyes|requisitos|t[ií1]tulo|licenciad[oa]|ingenier[ií]?[oa]|abogad[oa]|m[eé]dic[oa]|cirujan[oa]|odont[oó]log[oa]|odontolog[ií]a|farmac[eé]utic[oa]|farmacia|arquitect[oa]|arquitectura|economista|econom[ií]a|contador|educaci[oó]n|derecho|ciencias|pol[ií]ticas|medicina|sistemas|computaci[oó]n|inform[aá]tica|telecomunicaciones|administraci[oó]n|contadur[ií]a|comunicaci[oó]n|enfermer[ií]a|psicolog[ií]a|humanidades|relaciones|industriales|internacionales|estudios|nutrici[oó]n|diet[eé]tica|bioan[aá]lisis|fisioterapia|filosof[ií]a|agronom[ií]a|veterinaria|biolog[ií]a|qu[ií]mica|f[ií]sica|matem[aá]tica|promoci[oó]n|menci[oó]n|cum\s+laude|summa|magna|expediente|aprobado|legalmente|autorizad[oa]|debidamente|reconocid[oa]|aut[oó]nom[oa]|experimental|nacional|privad[oa]|p[uú]blic[oa]|presente|documento|pergamino|certificaci[oó]n|expedici[oó]n|cumplimiento|conformidad|disposiciones|reglamento|estatuto|universitari[oa]|acad[eé]mic[oa]|profesional|soberan[oa]|independiente|honor|honores|privilegios|derechos|deberes|inherentes|recon[oó]zcase|t[eé]ngase|expide|expiden|firman|suscriben|ciudad|estado|municipio|parroquia|distrito|capital|gaceta|oficial|decreto|resoluci[oó]n|art[ií]culo|c[oó]digo|federaci[oó]n|registrado|libro|tomo|folio|acta|hago\s+saber|hace\s+saber|confiere|contiere|otorga|constar|firmado|sellado|caracas|m[eé]rida|maracaibo|valencia|barquisimeto)\b/i;
+    const HEADER_NOISE_RE = /\b(?:rep[uú]blica|bolivariana|venezuela|panam[aá]|universidad|universidab|instituto|colegio|facultad|facultab|escuela|rector|rectora|vicerrector|secretar[ií][oa]|decano|decana|registrador|ministerio|poder\s+popular|consejo|diploma|grado\s+acad[eé]mico|autoridad|autoridades|leyes|ley|requisitos|requerimientos|exigid[oa]s?|cumpli[oó]|cumplid[oa]s?|todos|todas|nombre|uni[oó]n|profesores|profesor|oficina|principal|registro|p[uú]blic[oa]|trimestre|planilla|seg[uú]n|inscrito|respectivo|t[oó]mese|raz[oó]n|d[ií]as|mes|a[ñn]os?|ciudadan[oa]|t[ií1]tulo|licenciad[oa]|ingenier[ií]?[oa]|abogad[oa]|m[eé]dic[oa]|cirujan[oa]|odont[oó]log[oa]|odontolog[ií]a|farmac[eé]utic[oa]|farmacia|arquitect[oa]|arquitectura|economista|econom[ií]a|contador|educaci[oó]n|derecho|ciencias|pol[ií]ticas|medicina|sistemas|computaci[oó]n|inform[aá]tica|telecomunicaciones|administraci[oó]n|contadur[ií]a|comunicaci[oó]n|enfermer[ií]a|psicolog[ií]a|humanidades|relaciones|industriales|internacionales|estudios|nutrici[oó]n|diet[eé]tica|bioan[aá]lisis|fisioterapia|filosof[ií]a|agronom[ií]a|veterinaria|biolog[ií]a|qu[ií]mica|f[ií]sica|matem[aá]tica|promoci[oó]n|menci[oó]n|cum\s+laude|summa|magna|expediente|aprobado|legalmente|autorizad[oa]|debidamente|reconocid[oa]|aut[oó]nom[oa]|experimental|nacional|privad[oa]|presente|documento|pergamino|certificaci[oó]n|expedici[oó]n|cumplimiento|conformidad|disposiciones|reglamento|estatuto|universitari[oa]|acad[eé]mic[oa]|profesional|soberan[oa]|independiente|honor|honores|privilegios|derechos|deberes|inherentes|recon[oó]zcase|recon[oó]zcansele|t[eé]ngase|expide|expiden|firman|suscriben|ciudad|estado|municipio|parroquia|distrito|capital|gaceta|oficial|decreto|resoluci[oó]n|art[ií]culo|c[oó]digo|federaci[oó]n|registrado|libro|tomo|folio|acta|hago\s+saber|hace\s+saber|confiere|contiere|otorga|cual|por|las|los|con|para|constar|firmado|sellado|caracas|m[eé]rida|maracaibo|valencia|barquisimeto)\b/i;
 
     const normTextForNames = text.split("\n").map((ln) => {
       const s = ln.trim();
@@ -541,7 +545,7 @@ const cropCentralBodyCanvas = (imageSrc, includeMarginsForCedula = false) => {
       cand = cand.replace(/^[,;:\-#*"'()[\]{}|!~«»_—–`´^¨\s]+|[,;:\-#*"'()[\]{}|!~«»_—–`´^¨\s]+$/g, "").trim();
       if (cand.length < 5 || cand.length > 72) return null;
 
-      const tokens = cand.split(/\s+/)
+      let tokens = cand.split(/\s+/)
         .map(t => t.replace(/[`´^¨~«»"“”|_*/\\@$]+/g, "").replace(/^[.,;:]+|[.,;:]+$/g, ""))
         .filter(Boolean)
         .map(t => t
@@ -551,9 +555,29 @@ const cropCentralBodyCanvas = (imageSrc, includeMarginsForCedula = false) => {
           .replace(/(?<=[A-Za-zÁÉÍÓÚÑÜáéíóúñü])1(?=[a-záéíóúñü]|$)/g, "i")
         );
 
+      // Eliminar letra suelta residual al final producto de filigrana gótica (ej: "Tatiana María Quesada Vargas E")
+      if (tokens.length >= 3 && tokens[tokens.length - 1].length === 1) {
+        tokens = tokens.slice(0, -1);
+      }
+
+      // Corrección gótica/Fraktur frecuente en apellidos (V <-> Y)
+      const frakturSurnameMap = {
+        yargas: "Vargas",
+        yega: "Vega",
+        yaldez: "Valdez",
+        yelasquez: "Velásquez",
+        "yelásquez": "Velásquez",
+        yillalobos: "Villalobos",
+        yasquez: "Vásquez",
+        "yásquez": "Vásquez",
+        yalencia: "Valencia"
+      };
+      tokens = tokens.map(t => frakturSurnameMap[t.toLowerCase()] || t);
+
       cand = tokens.join(" ");
       if (cand.length < 5 || cand.length > 72) return null;
       if (/\d/.test(cand) || HEADER_NOISE_RE.test(cand)) return null;
+      if (cand === cand.toLowerCase()) return null;
       if (tokens.length < 2 || tokens.length > 7) return null;
       const tokenRe = /^[A-ZÁÉÍÓÚÑÜa-záéíóúñü]+(?:['’-][A-ZÁÉÍÓÚÑÜa-záéíóúñü]+)*$/;
       const alphaWords = tokens.filter(t => t.length >= 2 && tokenRe.test(t));
@@ -786,10 +810,31 @@ for (const dateMatch of lowerFull.matchAll(writtenDateRe)) {
       rem = anoStr.replace("mil novecientos", "").trim();
     }
 
+    const remNorm = rem.replace(/[^a-záéíóúñ0-9\s]/g, " ").replace(/0/g, "o").replace(/1/g, "i");
+    const fuzzyYearTokens = [
+      [/^diec[ií]?och[oa]?$/, 18],
+      [/^diec[ií]?nuev[eo]?$/, 19],
+      [/^diec[ií]?siet[eo]?$/, 17],
+      [/^diec[ií]?s[eé][ií]s?$/, 16],
+      [/^veint[ií]?un[oa]?$/, 21],
+      [/^veint[ií]?d[oó]s$/, 22],
+      [/^veint[ií]?tr[eé]s$/, 23],
+      [/^veint[ií]?cuatr[oa]$/, 24],
+      [/^veint[ií]?cinc[oa]$/, 25],
+      [/^veint[ií]?s[eé][ií]s$/, 26],
+      [/^veint[ií]?siet[eo]$/, 27],
+      [/^veint[ií]?och[oa]$/, 28],
+      [/^veint[ií]?nuev[eo]$/, 29],
+    ];
     let subVal = 0;
-    for (const w of rem.split(/\s+/)) {
+    for (const w of remNorm.split(/\s+/).filter(Boolean)) {
       if (NUMS[w]) subVal += NUMS[w];
       else if (/^\d+$/.test(w)) subVal += parseInt(w, 10);
+      else {
+        for (const [rxY, valY] of fuzzyYearTokens) {
+          if (rxY.test(w)) { subVal += valY; break; }
+        }
+      }
     }
     ano = (base > 0 && subVal > 0) ? (base + subVal) : (base > 0 ? base : null);
   }

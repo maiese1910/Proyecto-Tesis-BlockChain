@@ -295,7 +295,9 @@ class AcademicDegreeNER:
     NOISE_TITULAR_RE = re.compile(
         r'\b(?:rep[uú]blica|bolivariana|venezuela|panam[aá]|universidad|universidab|instituto|colegio|'
         r'facultad|facultab|escuela|rector|rectora|vicerrector|secretar[ií][oa]|decano|decana|registrador|'
-        r'ministerio|poder\s+popular|consejo|diploma|grado\s+acad[eé]mico|autoridad|autoridades|leyes|requisitos|'
+        r'ministerio|poder\s+popular|consejo|diploma|grado\s+acad[eé]mico|autoridad|autoridades|leyes|ley|requisitos|requerimientos|'
+        r'exigid[oa]s?|cumpli[oó]|cumplid[oa]s?|todos|todas|nombre|unión|union|profesores|profesor|oficina|principal|registro|p[uú]blic[oa]|'
+        r'trimestre|planilla|seg[uú]n|inscrito|respectivo|t[oó]mese|raz[oó]n|d[ií]as|mes|a[ñn]os?|ciudadan[oa]|'
         r't[ií1]tulo|licenciad[oa]|ingenier[ií]?[oa]|abogad[oa]|m[eé]dic[oa]|cirujan[oa]|odont[oó]log[oa]|odontolog[ií]a|'
         r'farmac[eé]utic[oa]|farmacia|arquitect[oa]|arquitectura|economista|econom[ií]a|contador|educaci[oó]n|'
         r'derecho|ciencias|pol[ií]ticas|medicina|sistemas|computaci[oó]n|inform[aá]tica|telecomunicaciones|'
@@ -303,12 +305,12 @@ class AcademicDegreeNER:
         r'relaciones|industriales|internacionales|estudios|nutrici[oó]n|diet[eé]tica|bioan[aá]lisis|fisioterapia|'
         r'filosof[ií]a|agronom[ií]a|veterinaria|biolog[ií]a|qu[ií]mica|f[ií]sica|matem[aá]tica|'
         r'promoci[oó]n|menci[oó]n|cum\s+laude|summa|magna|expediente|aprobado|'
-        r'legalmente|autorizad[oa]|debidamente|reconocid[oa]|aut[oó]nom[oa]|experimental|nacional|privad[oa]|p[uú]blic[oa]|'
+        r'legalmente|autorizad[oa]|debidamente|reconocid[oa]|aut[oó]nom[oa]|experimental|nacional|privad[oa]|'
         r'presente|documento|pergamino|certificaci[oó]n|expedici[oó]n|cumplimiento|conformidad|disposiciones|'
         r'reglamento|estatuto|universitari[oa]|acad[eé]mic[oa]|profesional|soberan[oa]|independiente|'
-        r'honor|honores|privilegios|derechos|deberes|inherentes|recon[oó]zcase|t[eé]ngase|expide|expiden|firman|suscriben|'
+        r'honor|honores|privilegios|derechos|deberes|inherentes|recon[oó]zcase|recon[oó]zcansele|t[eé]ngase|expide|expiden|firman|suscriben|'
         r'ciudad|estado|municipio|parroquia|distrito|capital|gaceta|oficial|decreto|resoluci[oó]n|art[ií]culo|c[oó]digo|federaci[oó]n|'
-        r'registrado|libro|tomo|folio|acta|hago\s+saber|hace\s+saber|confiere|contiere|otorga|'
+        r'registrado|libro|tomo|folio|acta|hago\s+saber|hace\s+saber|confiere|contiere|otorga|cual|por|las|los|con|para|'
         r'constar|firmado|sellado|caracas|m[eé]rida|maracaibo|valencia|barquisimeto)\b',
         re.IGNORECASE
     )
@@ -392,12 +394,36 @@ class AcademicDegreeNER:
             t_fixed = re.sub(r'(?<=[A-Za-zÁÉÍÓÚÑÜáéíóúñü])1(?=[a-záéíóúñü]|$)', 'i', t_fixed)
             raw_tokens.append(t_fixed)
 
+        # Eliminar letra suelta residual al final producto de filigrana gótica o sello (ej: "Tatiana María Quesada Vargas E")
+        if len(raw_tokens) >= 3 and len(raw_tokens[-1]) == 1:
+            raw_tokens = raw_tokens[:-1]
+
+        # Corregir confusión gótica/Fraktur frecuente en apellidos venezolanos/latinoamericanos (V <-> Y)
+        fraktur_surname_map = {
+            "yargas": "Vargas",
+            "yega": "Vega",
+            "yaldez": "Valdez",
+            "yelasquez": "Velásquez",
+            "yelásquez": "Velásquez",
+            "yillalobos": "Villalobos",
+            "yásquez": "Vásquez",
+            "yasquez": "Vásquez",
+            "yalencia": "Valencia",
+        }
+        raw_tokens = [
+            fraktur_surname_map.get(t.lower(), t)
+            for t in raw_tokens
+        ]
+
         cand = ' '.join(raw_tokens)
         if not (5 <= len(cand) <= 72):
             return None
         if re.search(r'\d', cand):
             return None
         if cls.NOISE_TITULAR_RE.search(cand):
+            return None
+        # Rechazar frases en minúscula completa (los nombres reales siempre llevan mayúsculas iniciales)
+        if cand == cand.lower():
             return None
 
         if not (2 <= len(raw_tokens) <= 7):
@@ -695,12 +721,36 @@ class AcademicDegreeNER:
         if not rem and base > 0:
             return base
 
+        # Limpiar puntuación final y normalizar OCR en palabras de años ("d1eciocho", "dieci0cho", "diecioch")
+        rem_norm = re.sub(r'[^a-záéíóúñ0-9\s]', ' ', rem)
+        rem_norm = rem_norm.replace('0', 'o').replace('1', 'i')
+        fuzzy_year_tokens = [
+            (r'\bdiec[ií]?och[oa]?\b', 18),
+            (r'\bdiec[ií]?nuev[eo]?\b', 19),
+            (r'\bdiec[ií]?siet[eo]?\b', 17),
+            (r'\bdiec[ií]?s[eé][ií]s?\b', 16),
+            (r'\bveint[ií]?un[oa]?\b', 21),
+            (r'\bveint[ií]?d[oó]s\b', 22),
+            (r'\bveint[ií]?tr[eé]s\b', 23),
+            (r'\bveint[ií]?cuatr[oa]\b', 24),
+            (r'\bveint[ií]?cinc[oa]\b', 25),
+            (r'\bveint[ií]?s[eé][ií]s\b', 26),
+            (r'\bveint[ií]?siet[eo]\b', 27),
+            (r'\bveint[ií]?och[oa]\b', 28),
+            (r'\bveint[ií]?nuev[eo]\b', 29),
+        ]
+
         sub_val = 0
-        for w in rem.split():
+        for w in rem_norm.split():
             if w in cls.NUMS:
                 sub_val += cls.NUMS[w]
             elif w.isdigit():
                 sub_val += int(w)
+            else:
+                for pat_y, val_y in fuzzy_year_tokens:
+                    if re.fullmatch(pat_y, w):
+                        sub_val += val_y
+                        break
 
         return base + sub_val if (base > 0 and sub_val > 0) else (base if base > 0 else None)
 
