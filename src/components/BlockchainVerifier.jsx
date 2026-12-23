@@ -496,9 +496,21 @@ const BlockchainVerifier = ({ initialHash, verifyTrigger = 0 }) => {
           data.txVerification = { exists: true, confirmed: false, pending: true };
         }
       } else {
+        const isMinisteriallyCertified = Boolean(
+          data.mppeuVerified ||
+          data.mppreVerified ||
+          String(data.status || '').toUpperCase().includes('CERTIFICADO_MPPEU') ||
+          String(data.status || '').toUpperCase().includes('APOSTILLADO_MPPRE')
+        );
         data.txHash = 'PENDIENTE_ANCLAJE_ONCHAIN';
-        data.txVerification = { exists: false, confirmed: false, reason: 'Sincronizando anclaje automático en Ethereum Sepolia...' };
-        if (!data.isOnChainSmartContract && !data.isRevoked) {
+        data.txVerification = {
+          exists: false,
+          confirmed: false,
+          reason: isMinisteriallyCertified
+            ? 'Certificado por GTU — sincronizando anclaje automático en Ethereum Sepolia...'
+            : 'Pendiente de validación y anclaje por el validador GTU (MPPEU) en /admin.'
+        };
+        if (isMinisteriallyCertified && !data.isOnChainSmartContract && !data.isRevoked) {
           needsSilentAutoAnchor = true;
         }
       }

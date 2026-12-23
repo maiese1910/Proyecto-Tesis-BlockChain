@@ -246,36 +246,7 @@ const PublicPassportVerifier = ({ initialHash = '', onBackToPortal }) => {
 
     setResult(data);
     setLoading(false);
-
-    // 4. Anclaje custodial silencioso en segundo plano (0 MetaMask, 0 gas para el jurado/usuario)
-    if (
-      !data.isRevoked &&
-      !data.isOnChainSmartContract &&
-      !isPlausibleTxHash(data.txHash, data.canonicalHash || targetHash)
-    ) {
-      setAnchoringSilent(true);
-      try {
-        const anchorRes = await blockchainAPI.anchorOnSepolia(data.canonicalHash || targetHash, {
-          ownerName: data.ownerName,
-          cedula: data.cedula,
-          documentType: data.documentType
-        });
-        if (anchorRes?.success && isPlausibleTxHash(anchorRes.txHash, data.canonicalHash || targetHash)) {
-          setResult((prev) => prev ? ({
-            ...prev,
-            isOnChainSmartContract: true,
-            txHash: anchorRes.txHash,
-            contractAddress: anchorRes.contractAddress || prev.contractAddress
-          }) : prev);
-        } else if (anchorRes?.alreadyAnchored) {
-          setResult((prev) => prev ? ({ ...prev, isOnChainSmartContract: true }) : prev);
-        }
-      } catch (_) {
-        // Silencioso: no bloquear nunca la experiencia pública del pasaporte
-      } finally {
-        setAnchoringSilent(false);
-      }
-    }
+    setAnchoringSilent(false);
   }, [targetHash, urlProof]);
 
   useEffect(() => {
@@ -345,10 +316,10 @@ const PublicPassportVerifier = ({ initialHash = '', onBackToPortal }) => {
 
   const statusUpper = String(result?.status || '').toUpperCase();
   const isRevoked = Boolean(result?.isRevoked || statusUpper.includes('RECHAZ') || statusUpper.includes('REVOCAD'));
+  const st4Done = Boolean(result?.mppreVerified || statusUpper.includes('APOSTILLADO_MPPRE') || (statusUpper.includes('APOSTILLADO') && !statusUpper.includes('PENDIENTE')));
+  const st3Done = Boolean(result?.mppeuVerified || statusUpper.includes('CERTIFICADO_MPPEU') || st4Done);
+  const st2Done = Boolean(result?.sarenVerified || result?.pubCode || statusUpper.includes('PROTOCOLIZ') || st3Done);
   const st1Done = Boolean(result?.exists);
-  const st2Done = Boolean(result?.sarenVerified || result?.pubCode || statusUpper.includes('CERTIFICAD') || statusUpper.includes('APOSTILL'));
-  const st3Done = Boolean(result?.mppeuVerified || statusUpper.includes('CERTIFICAD') || statusUpper.includes('APOSTILL') || result?.isOnChainSmartContract);
-  const st4Done = Boolean(result?.mppreVerified || statusUpper.includes('APOSTILL'));
 
   const bitStats = countFlippedBits(origHex, tamperedHex);
 
@@ -463,7 +434,11 @@ const PublicPassportVerifier = ({ initialHash = '', onBackToPortal }) => {
             style={{
               background: '#ffffff',
               borderRadius: '20px',
-              border: isRevoked ? '2px solid rgba(185, 28, 28, 0.4)' : '1px solid rgba(16, 185, 129, 0.35)',
+              border: isRevoked
+                ? '2px solid rgba(185, 28, 28, 0.4)'
+                : st3Done
+                  ? '1px solid rgba(16, 185, 129, 0.35)'
+                  : '1px solid rgba(217, 119, 6, 0.35)',
               boxShadow: '0 18px 45px rgba(23, 25, 28, 0.08)',
               overflow: 'hidden'
             }}
@@ -472,7 +447,9 @@ const PublicPassportVerifier = ({ initialHash = '', onBackToPortal }) => {
             <div style={{
               background: isRevoked
                 ? 'linear-gradient(135deg, #7f1d1d 0%, #b91c1c 100%)'
-                : 'linear-gradient(135deg, #065f46 0%, #047857 100%)',
+                : st3Done
+                  ? 'linear-gradient(135deg, #065f46 0%, #047857 100%)'
+                  : 'linear-gradient(135deg, #92400e 0%, #b45309 100%)',
               color: '#ffffff',
               padding: '1.75rem 1.75rem',
               display: 'flex',
@@ -487,15 +464,17 @@ const PublicPassportVerifier = ({ initialHash = '', onBackToPortal }) => {
                   background: 'rgba(255,255,255,0.16)', border: '2px solid rgba(255,255,255,0.45)',
                   display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
                 }}>
-                  {isRevoked ? <XCircle size={32} color="#fff" /> : <CheckCircle size={32} color="#fff" />}
+                  {isRevoked ? <XCircle size={32} color="#fff" /> : st3Done ? <CheckCircle size={32} color="#fff" /> : <AlertTriangle size={30} color="#fff" />}
                 </div>
                 <div>
                   <div style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', opacity: 0.92, marginBottom: '0.25rem' }}>
                     {isRevoked
                       ? 'DOCUMENTO REVOCADO / ANULADO'
-                      : (result.isOnChainSmartContract || hasTx
-                        ? 'DOCUMENTO AUTÉNTICO · VERIFICADO ON-CHAIN'
-                        : 'DOCUMENTO AUTÉNTICO · REGISTRO MINISTERIAL VERIFICADO')}
+                      : st4Done
+                        ? 'DOCUMENTO APOSTILLADO · VERIFICADO ON-CHAIN'
+                        : st3Done
+                          ? 'DOCUMENTO AUTÉNTICO · CERTIFICADO GTU (MPPEU)'
+                          : 'EXPEDIENTE CARGADO · PENDIENTE DE VALIDACIÓN GTU (MPPEU)'}
                   </div>
                   <h1 style={{ fontFamily: 'var(--font-serif)', fontWeight: 400, fontSize: 'clamp(1.35rem, 3vw, 1.85rem)', margin: 0, lineHeight: 1.15 }}>
                     {result.ownerName || 'Titular Verificado'}

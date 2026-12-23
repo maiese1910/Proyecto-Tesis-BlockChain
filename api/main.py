@@ -2460,31 +2460,45 @@ def verify_blockchain_document(doc_hash: str):
                 on_chain = sepolia_client.verify_document(contract_addr, h)
                 if on_chain and on_chain.get("exists"):
                     tx_hash = None
+                    meta_rec = None
                     if supabase:
                         try:
-                            res = supabase.table("records").select("tx_hash").in_("hash", hash_variations).execute()
+                            res = supabase.table("records").select("*").in_("hash", hash_variations).execute()
                             if res.data and len(res.data) > 0:
-                                cand = res.data[0].get("tx_hash")
+                                meta_rec = res.data[0]
+                                cand = meta_rec.get("tx_hash")
                                 if is_plausible_tx_hash(cand, raw_hash):
                                     tx_hash = cand
                         except Exception:
                             pass
-                    if not tx_hash:
-                        mem_rec = next((r for r in _records_memory if _record_matches_query(r, raw_hash, clean_lower, hash_variations)), None)
-                        if mem_rec and is_plausible_tx_hash(mem_rec.get("tx_hash"), raw_hash):
-                            tx_hash = mem_rec.get("tx_hash")
+                    if not meta_rec:
+                        meta_rec = next((r for r in _records_memory if _record_matches_query(r, raw_hash, clean_lower, hash_variations)), None)
+                    if not tx_hash and meta_rec and is_plausible_tx_hash(meta_rec.get("tx_hash"), raw_hash):
+                        tx_hash = meta_rec.get("tx_hash")
+                    meta_status = str((meta_rec or {}).get("status") or "")
+                    is_rev = bool(on_chain.get("isRevoked") or "RECHAZ" in meta_status.upper() or "REVOCAD" in meta_status.upper())
+                    is_mppeu = bool((meta_rec or {}).get("mppeu_verified") or "CERTIFICADO_MPPEU" in meta_status.upper() or "APOSTILLADO_MPPRE" in meta_status.upper())
+                    is_mppre = bool((meta_rec or {}).get("mppre_verified") or "APOSTILLADO_MPPRE" in meta_status.upper())
+                    is_saren = bool((meta_rec or {}).get("saren_verified") or (meta_rec or {}).get("pub_code") or is_mppeu)
                     return jsonify({
                         "exists": True,
                         "canonicalHash": f"0x{clean_hash.upper()}",
                         "isOnChainSmartContract": True,
-                        "isRevoked": bool(on_chain.get("isRevoked")),
-                        "status": "REVOCADO / ANULADO" if on_chain.get("isRevoked") else "VALIDADO E INMUTABLE (SEPOLIA ON-CHAIN)",
+                        "isRevoked": is_rev,
+                        "status": "REVOCADO / ANULADO" if is_rev else (meta_status if meta_status else "VALIDADO E INMUTABLE (SEPOLIA ON-CHAIN)"),
                         "ownerName": on_chain.get("ownerName"),
                         "cedula": on_chain.get("cedula"),
                         "documentType": on_chain.get("documentType"),
                         "timestamp": int(on_chain.get("timestamp") or 0),
                         "contractAddress": contract_addr,
-                        "txHash": tx_hash or "PENDIENTE_ANCLAJE_ONCHAIN"
+                        "txHash": tx_hash or "PENDIENTE_ANCLAJE_ONCHAIN",
+                        "solicitudCode": (meta_rec or {}).get("solicitud_code"),
+                        "pubCode": (meta_rec or {}).get("pub_code"),
+                        "apostilleNumber": (meta_rec or {}).get("apostille_number"),
+                        "sarenVerified": is_saren,
+                        "mppeuVerified": is_mppeu,
+                        "mppreVerified": is_mppre,
+                        "verifiedBy": (meta_rec or {}).get("verified_by"),
                     }), 200
             except Exception:
                 pass
@@ -2722,25 +2736,8 @@ def register_blockchain_document():
     else:
         _records_memory.insert(0, new_rec)
 
-    # Si el servidor dispone de WALLET_PRIVATE_KEY institucional con Sepolia ETH, anclar automáticamente en 2° plano (0 clic, sin MetaMask)
-    active_priv_key = os.getenv("WALLET_PRIVATE_KEY") or WALLET_PRIVATE_KEY or ""
-    if not is_plausible_tx_hash(new_rec.get("tx_hash"), new_rec["hash"]) and sepolia_client is not None:
-        try:
-            c_addr = get_current_contract_address()
-            if c_addr and c_addr != "0x1234567890123456789012345678901234567890" and len(active_priv_key.replace("0x", "").strip()) == 64:
-                tx_auto = sepolia_client.send_register_document(
-                    c_addr,
-                    active_priv_key,
-                    new_rec["hash"],
-                    new_rec["owner_name"],
-                    new_rec["cedula"],
-                    new_rec["document_type"]
-                )
-                if tx_auto.get("sent") and tx_auto.get("txHash"):
-                    new_rec["tx_hash"] = tx_auto["txHash"]
-        except Exception as auto_tx_err:
-            logger.debug(f"Auto-anchor omitido en register: {auto_tx_err}")
-
+    # El registro desde el portal del estudiante SOLO carga los datos del título como PENDIENTE_COTEJO_MPPEU.
+    # El anclaje real en Ethereum Sepolia ocurre exclusivamente cuando el validador GTU (MPPEU) aprueba en /admin.
     _save_records_cache()
 
     supabase_rec = {k: v for k, v in new_rec.items() if k not in ("file_hash", "opt_file_hash")}
