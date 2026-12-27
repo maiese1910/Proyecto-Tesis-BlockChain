@@ -298,7 +298,7 @@ class AcademicDegreeNER:
         r'ministerio|poder\s+popular|consejo|diploma|grado\s+acad[eé]mico|autoridad|autoridades|leyes|ley|requisitos|requerimientos|'
         r'exigid[oa]s?|cumpli[oó]|cumplid[oa]s?|todos|todas|nombre|unión|union|profesores|profesor|oficina|principal|registro|p[uú]blic[oa]|'
         r'trimestre|planilla|seg[uú]n|inscrito|respectivo|t[oó]mese|raz[oó]n|d[ií]as|mes|a[ñn]os?|ciudadan[oa]|'
-        r't[ií1]tulo|licenciad[oa]|ingenier[ií]?[oa]|abogad[oa]|m[eé]dic[oa]|cirujan[oa]|odont[oó]log[oa]|odontolog[ií]a|'
+        r't[ií1]tulo|[a-záéíóú]?[ií1]tulo|t[ií1]tvlo|t[l1ií]tulo|grado|licenciad[oa]|ingenier[ií]?[oa]|abogad[oa]|m[eé]dic[oa]|cirujan[oa]|odont[oó]log[oa]|odontolog[ií]a|'
         r'farmac[eé]utic[oa]|farmacia|arquitect[oa]|arquitectura|economista|econom[ií]a|contador|educaci[oó]n|'
         r'derecho|ciencias|pol[ií]ticas|medicina|sistemas|computaci[oó]n|inform[aá]tica|telecomunicaciones|'
         r'administraci[oó]n|contadur[ií]a|comunicaci[oó]n|enfermer[ií]a|psicolog[ií]a|humanidades|'
@@ -310,7 +310,7 @@ class AcademicDegreeNER:
         r'reglamento|estatuto|universitari[oa]|acad[eé]mic[oa]|profesional|soberan[oa]|independiente|'
         r'honor|honores|privilegios|derechos|deberes|inherentes|recon[oó]zcase|recon[oó]zcansele|t[eé]ngase|expide|expiden|firman|suscriben|'
         r'ciudad|estado|municipio|parroquia|distrito|capital|gaceta|oficial|decreto|resoluci[oó]n|art[ií]culo|c[oó]digo|federaci[oó]n|'
-        r'registrado|libro|tomo|folio|acta|hago\s+saber|hace\s+saber|confiere|contiere|otorga|cual|por|las|los|con|para|'
+        r'registrado|libro|tomo|folio|acta|hago\s+saber|hace\s+saber|confiere|contiere|otorga|cual|por|con|para|'
         r'constar|firmado|sellado|caracas|m[eé]rida|maracaibo|valencia|barquisimeto)\b',
         re.IGNORECASE
     )
@@ -424,6 +424,28 @@ class AcademicDegreeNER:
             return None
         # Rechazar frases en minúscula completa (los nombres reales siempre llevan mayúsculas iniciales)
         if cand == cand.lower():
+            return None
+
+        # Ningún nombre humano empieza con artículo/preposición ni termina con preposición/artículo
+        stop_words = {
+            "el", "la", "los", "las", "un", "una", "unos", "unas",
+            "de", "del", "al", "a", "en", "por", "para", "con", "sin",
+            "y", "e", "o", "u", "que", "se", "su", "sus", "este", "esta", "estos", "estas",
+            "es", "ha", "han", "fue", "son", "como", "mas", "más"
+        }
+        if raw_tokens[0].lower() in stop_words or raw_tokens[-1].lower() in stop_words:
+            return None
+
+        # Exigir al menos 2 palabras sustantivas reales (no artículos/preposiciones) de >= 2 letras
+        substantive_words = [
+            t for t in raw_tokens
+            if len(t) >= 2 and t.lower() not in stop_words
+        ]
+        if len(substantive_words) < 2:
+            return None
+        # Además, exigir que las palabras sustantivas parezcan nombres propios (al menos 2 con mayúscula inicial)
+        cap_substantive = [t for t in substantive_words if t[0].isupper()]
+        if len(cap_substantive) < 2:
             return None
 
         if not (2 <= len(raw_tokens) <= 7):

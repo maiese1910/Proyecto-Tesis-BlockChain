@@ -518,7 +518,7 @@ const cropCentralBodyCanvas = (imageSrc, includeMarginsForCedula = false) => {
 
     // 3. Titular / Graduando Universal (ULA, UCV, USM, USMA, LUZ, UC, UPEL, etc.) — NUNCA autocompletar con datos de sesión ajenos al diploma
     let titular = null;
-    const HEADER_NOISE_RE = /\b(?:rep[uú]blica|bolivariana|venezuela|panam[aá]|universidad|universidab|instituto|colegio|facultad|facultab|escuela|rector|rectora|vicerrector|secretar[ií][oa]|decano|decana|registrador|ministerio|poder\s+popular|consejo|diploma|grado\s+acad[eé]mico|autoridad|autoridades|leyes|ley|requisitos|requerimientos|exigid[oa]s?|cumpli[oó]|cumplid[oa]s?|todos|todas|nombre|uni[oó]n|profesores|profesor|oficina|principal|registro|p[uú]blic[oa]|trimestre|planilla|seg[uú]n|inscrito|respectivo|t[oó]mese|raz[oó]n|d[ií]as|mes|a[ñn]os?|ciudadan[oa]|t[ií1]tulo|licenciad[oa]|ingenier[ií]?[oa]|abogad[oa]|m[eé]dic[oa]|cirujan[oa]|odont[oó]log[oa]|odontolog[ií]a|farmac[eé]utic[oa]|farmacia|arquitect[oa]|arquitectura|economista|econom[ií]a|contador|educaci[oó]n|derecho|ciencias|pol[ií]ticas|medicina|sistemas|computaci[oó]n|inform[aá]tica|telecomunicaciones|administraci[oó]n|contadur[ií]a|comunicaci[oó]n|enfermer[ií]a|psicolog[ií]a|humanidades|relaciones|industriales|internacionales|estudios|nutrici[oó]n|diet[eé]tica|bioan[aá]lisis|fisioterapia|filosof[ií]a|agronom[ií]a|veterinaria|biolog[ií]a|qu[ií]mica|f[ií]sica|matem[aá]tica|promoci[oó]n|menci[oó]n|cum\s+laude|summa|magna|expediente|aprobado|legalmente|autorizad[oa]|debidamente|reconocid[oa]|aut[oó]nom[oa]|experimental|nacional|privad[oa]|presente|documento|pergamino|certificaci[oó]n|expedici[oó]n|cumplimiento|conformidad|disposiciones|reglamento|estatuto|universitari[oa]|acad[eé]mic[oa]|profesional|soberan[oa]|independiente|honor|honores|privilegios|derechos|deberes|inherentes|recon[oó]zcase|recon[oó]zcansele|t[eé]ngase|expide|expiden|firman|suscriben|ciudad|estado|municipio|parroquia|distrito|capital|gaceta|oficial|decreto|resoluci[oó]n|art[ií]culo|c[oó]digo|federaci[oó]n|registrado|libro|tomo|folio|acta|hago\s+saber|hace\s+saber|confiere|contiere|otorga|cual|por|las|los|con|para|constar|firmado|sellado|caracas|m[eé]rida|maracaibo|valencia|barquisimeto)\b/i;
+    const HEADER_NOISE_RE = /\b(?:rep[uú]blica|bolivariana|venezuela|panam[aá]|universidad|universidab|instituto|colegio|facultad|facultab|escuela|rector|rectora|vicerrector|secretar[ií][oa]|decano|decana|registrador|ministerio|poder\s+popular|consejo|diploma|grado\s+acad[eé]mico|autoridad|autoridades|leyes|ley|requisitos|requerimientos|exigid[oa]s?|cumpli[oó]|cumplid[oa]s?|todos|todas|nombre|uni[oó]n|profesores|profesor|oficina|principal|registro|p[uú]blic[oa]|trimestre|planilla|seg[uú]n|inscrito|respectivo|t[oó]mese|raz[oó]n|d[ií]as|mes|a[ñn]os?|ciudadan[oa]|t[ií1]tulo|[a-záéíóú]?[ií1]tulo|t[ií1]tvlo|t[l1ií]tulo|grado|licenciad[oa]|ingenier[ií]?[oa]|abogad[oa]|m[eé]dic[oa]|cirujan[oa]|odont[oó]log[oa]|odontolog[ií]a|farmac[eé]utic[oa]|farmacia|arquitect[oa]|arquitectura|economista|econom[ií]a|contador|educaci[oó]n|derecho|ciencias|pol[ií]ticas|medicina|sistemas|computaci[oó]n|inform[aá]tica|telecomunicaciones|administraci[oó]n|contadur[ií]a|comunicaci[oó]n|enfermer[ií]a|psicolog[ií]a|humanidades|relaciones|industriales|internacionales|estudios|nutrici[oó]n|diet[eé]tica|bioan[aá]lisis|fisioterapia|filosof[ií]a|agronom[ií]a|veterinaria|biolog[ií]a|qu[ií]mica|f[ií]sica|matem[aá]tica|promoci[oó]n|menci[oó]n|cum\s+laude|summa|magna|expediente|aprobado|legalmente|autorizad[oa]|debidamente|reconocid[oa]|aut[oó]nom[oa]|experimental|nacional|privad[oa]|presente|documento|pergamino|certificaci[oó]n|expedici[oó]n|cumplimiento|conformidad|disposiciones|reglamento|estatuto|universitari[oa]|acad[eé]mic[oa]|profesional|soberan[oa]|independiente|honor|honores|privilegios|derechos|deberes|inherentes|recon[oó]zcase|recon[oó]zcansele|t[eé]ngase|expide|expiden|firman|suscriben|ciudad|estado|municipio|parroquia|distrito|capital|gaceta|oficial|decreto|resoluci[oó]n|art[ií]culo|c[oó]digo|federaci[oó]n|registrado|libro|tomo|folio|acta|hago\s+saber|hace\s+saber|confiere|contiere|otorga|cual|por|con|para|constar|firmado|sellado|caracas|m[eé]rida|maracaibo|valencia|barquisimeto)\b/i;
 
     const normTextForNames = text.split("\n").map((ln) => {
       const s = ln.trim();
@@ -581,7 +581,19 @@ const cropCentralBodyCanvas = (imageSrc, includeMarginsForCedula = false) => {
       if (cand.length < 5 || cand.length > 72) return null;
       if (/\d/.test(cand) || HEADER_NOISE_RE.test(cand)) return null;
       if (cand === cand.toLowerCase()) return null;
+
+      // Ningún nombre humano empieza con artículo/preposición ni termina con preposición/artículo
+      const stopWords = new Set([
+        "el", "la", "los", "las", "un", "una", "unos", "unas",
+        "de", "del", "al", "a", "en", "por", "para", "con", "sin",
+        "y", "e", "o", "u", "que", "se", "su", "sus", "este", "esta", "estos", "estas",
+        "es", "ha", "han", "fue", "son", "como", "mas", "más"
+      ]);
       if (tokens.length < 2 || tokens.length > 7) return null;
+      if (stopWords.has(tokens[0].toLowerCase()) || stopWords.has(tokens[tokens.length - 1].toLowerCase())) return null;
+      const substantive = tokens.filter(t => t.length >= 2 && !stopWords.has(t.toLowerCase()));
+      const capSubstantive = substantive.filter(t => t[0] === t[0].toUpperCase() && t[0] !== t[0].toLowerCase());
+      if (substantive.length < 2 || capSubstantive.length < 2) return null;
       const tokenRe = /^[A-ZÁÉÍÓÚÑÜa-záéíóúñü]+(?:['’-][A-ZÁÉÍÓÚÑÜa-záéíóúñü]+)*$/;
       const alphaWords = tokens.filter(t => t.length >= 2 && tokenRe.test(t));
       if (alphaWords.length < 2) return null;
