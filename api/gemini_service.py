@@ -11,6 +11,7 @@ Universidad Santa María (USM) - Plataforma de Apostilla Descentralizada
 import os
 import re
 import json
+import time
 import base64
 import logging
 import urllib.request
@@ -94,9 +95,9 @@ class GeminiVisionExtractor:
         return cls._get_api_key() is not None
 
     @classmethod
-    def _call_gemini_rest(cls, api_key: str, model_name: str, payload: dict) -> Optional[str]:
+    def _call_gemini_rest(cls, api_key: str, model_name: str, payload: dict, timeout_sec: float = 4.5) -> Optional[str]:
         """
-        Realiza una petición REST directa con timeout acotado (6s) para no exceder límites serverless.
+        Realiza una petición REST directa con timeout acotado para no exceder límites serverless de Vercel.
         """
         endpoints = [
             f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}",
@@ -114,7 +115,7 @@ class GeminiVisionExtractor:
         for url in endpoints:
             try:
                 req = urllib.request.Request(url, data=body_bytes, headers=headers, method="POST")
-                with urllib.request.urlopen(req, timeout=6) as resp:
+                with urllib.request.urlopen(req, timeout=max(2.0, timeout_sec)) as resp:
                     resp_data = json.loads(resp.read().decode("utf-8"))
                     candidates = resp_data.get("candidates") or []
                     if candidates:
@@ -190,9 +191,14 @@ class GeminiVisionExtractor:
 
         candidates = cls.get_candidate_models()
         last_error = "No se pudo consultar ningún modelo de Gemini."
+        deadline = time.monotonic() + 8.5
 
         for model_name in candidates:
-            raw_text = cls._call_gemini_rest(api_key, model_name, rest_payload)
+            remaining = deadline - time.monotonic()
+            if remaining <= 1.0:
+                last_error = "Tiempo máximo de consulta Gemini alcanzado; activando respaldo OCR local."
+                break
+            raw_text = cls._call_gemini_rest(api_key, model_name, rest_payload, timeout_sec=min(4.5, remaining))
             if raw_text:
                 try:
                     clean_json = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.MULTILINE).strip()

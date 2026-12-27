@@ -2116,7 +2116,9 @@ const handleProcess = async () => {
         console.info("Llamada directa Gemini omitida, continuando con motor público sin API key:", directErr.message);
       }
     } else {
-      // Consultar rápidamente si el backend en Vercel dispone de GEMINI_API_KEY configurada (<100ms si no existe)
+      // Consultar rápidamente si el backend en Vercel dispone de GEMINI_API_KEY configurada
+      setCurrentStep(2);
+      setOcrProgressText(isPdf ? "Analizando PDF con Gemini Vision en servidor..." : "Consultando Gemini Vision en servidor...");
       try {
         const srvGemini = await ocrAPI.extractGemini(targetB64);
         if (srvGemini && srvGemini.success && srvGemini.data && !String(srvGemini.engine || '').includes('AcademicDegreeNER')) {
@@ -2127,7 +2129,9 @@ const handleProcess = async () => {
             partialGeminiData = srvGemini.data;
           }
         }
-      } catch (_) { }
+      } catch (srvErr) {
+        console.info("Gemini en servidor omitido/timeout, pasando a extracción OCR local:", srvErr?.message || srvErr);
+      }
     }
 
     // RUTA PRINCIPAL PÚBLICA SIN API KEY (100% funcional en URL pública / Vercel)

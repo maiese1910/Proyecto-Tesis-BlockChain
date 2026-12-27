@@ -336,16 +336,26 @@ export const ocrAPI = {
    * con soporte dual de ruta (/api/ocr/extract y /ocr/extract).
    */
   extractDocument: (imageBase64, rawText = null, userCedula = null) =>
-    apiFetch('/api/ocr/extract', { method: 'POST', timeoutMs: 18000, body: { image_base64: imageBase64, raw_text: rawText, user_cedula: userCedula } })
-      .catch(() => apiFetch('/ocr/extract', { method: 'POST', timeoutMs: 12000, body: { image_base64: imageBase64, raw_text: rawText, user_cedula: userCedula } })),
+    apiFetch('/api/ocr/extract', { method: 'POST', timeoutMs: 14000, body: { image_base64: imageBase64, raw_text: rawText, user_cedula: userCedula } })
+      .catch((err) => {
+        if (err?.name === 'AbortError' || err?.status === 413 || err?.status === 502 || err?.status === 504 || err?.status === 500) {
+          throw err;
+        }
+        return apiFetch('/ocr/extract', { method: 'POST', timeoutMs: 10000, body: { image_base64: imageBase64, raw_text: rawText, user_cedula: userCedula } });
+      }),
 
   /**
    * Envía la imagen al modelo multimodal Google Gemini vía API oficial Flask
-   * con soporte dual de ruta (/api/ocr/gemini y /ocr/gemini).
+   * sin duplicar peticiones grandes si el servidor ya respondió error o timeout.
    */
   extractGemini: (imageBase64) =>
-    apiFetch('/api/ocr/gemini', { method: 'POST', timeoutMs: 12000, body: { image_base64: imageBase64 } })
-      .catch(() => apiFetch('/ocr/gemini', { method: 'POST', timeoutMs: 10000, body: { image_base64: imageBase64 } })),
+    apiFetch('/api/ocr/gemini', { method: 'POST', timeoutMs: 10000, body: { image_base64: imageBase64 } })
+      .catch((err) => {
+        if (err?.name === 'AbortError' || err?.status === 413 || err?.status === 502 || err?.status === 504 || err?.status === 500) {
+          throw err;
+        }
+        return apiFetch('/ocr/gemini', { method: 'POST', timeoutMs: 8000, body: { image_base64: imageBase64 } });
+      }),
 };
 
 // ─── Datos Dinámicos ────────────────────────────────────────────────────────
