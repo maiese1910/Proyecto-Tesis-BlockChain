@@ -3760,10 +3760,12 @@ def ocr_engine_status():
     has_frk = USMOcrService.check_fraktur_available() if HAS_USM_OCR and USMOcrService else False
     has_tess = USMOcrService.check_tesseract_available() if HAS_USM_OCR and USMOcrService else False
     gemini_ready = bool(GeminiVisionExtractor and GeminiVisionExtractor.is_configured())
+    gemini_prefix = GeminiVisionExtractor.get_key_prefix() if (GeminiVisionExtractor and hasattr(GeminiVisionExtractor, "get_key_prefix")) else "none"
     return jsonify({
         "success": True,
         "keyless_ocr_ready": True,
         "gemini_configured": gemini_ready,
+        "gemini_key_prefix": gemini_prefix,
         "engines": {
             "client_wasm_ner": {
                 "available": True,
@@ -3782,6 +3784,15 @@ def ocr_engine_status():
             }
         }
     }), 200
+
+
+@app.route("/ocr/gemini-test", methods=["GET"])
+@app.route("/api/ocr/gemini-test", methods=["GET"])
+def ocr_gemini_test():
+    """Diagnóstico en vivo de la clave GEMINI_API_KEY sin exponer secretos."""
+    if GeminiVisionExtractor is None:
+        return jsonify({"configured": False, "working": False, "error": "GeminiVisionExtractor no disponible."}), 200
+    return jsonify(GeminiVisionExtractor.test_connection()), 200
 
 
 @app.route("/ocr/extract", methods=["POST"])

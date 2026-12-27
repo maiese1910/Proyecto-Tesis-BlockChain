@@ -95,9 +95,21 @@ class GeminiVisionExtractor:
         return cls._get_api_key() is not None
 
     @classmethod
-    def _call_gemini_rest(cls, api_key: str, model_name: str, payload: dict, timeout_sec: float = 4.5) -> Optional[str]:
+    def get_key_prefix(cls) -> str:
+        api_key = cls._get_api_key()
+        if not api_key:
+            return "none"
+        if api_key.startswith("AQ."):
+            return "AQ."
+        if api_key.startswith("AIza"):
+            return "AIza"
+        return "other"
+
+    @classmethod
+    def _call_gemini_rest(cls, api_key: str, model_name: str, payload: dict, timeout_sec: float = 4.5) -> Tuple[Optional[str], Optional[str]]:
         """
         Realiza una petición REST directa con timeout acotado para no exceder límites serverless de Vercel.
+        Retorna (texto_respuesta, error_detallado_sin_secretos).
         """
         endpoints = [
             f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}",
@@ -111,8 +123,10 @@ class GeminiVisionExtractor:
             "Content-Type": "application/json",
             "x-goog-api-key": api_key
         }
+        last_err = None
 
         for url in endpoints:
+            short_host = url.split("/v1")[0].replace("https://", "")
             try:
                 req = urllib.request.Request(url, data=body_bytes, headers=headers, method="POST")
                 with urllib.request.urlopen(req, timeout=max(2.0, timeout_sec)) as resp:
@@ -121,18 +135,38 @@ class GeminiVisionExtractor:
                     if candidates:
                         parts = candidates[0].get("content", {}).get("parts") or []
                         if parts and parts[0].get("text"):
-                            return parts[0]["text"].strip()
+                            return parts[0]["text"].strip(), None
+                    last_err = f"{short_host}/{model_name}: respuesta vacía"
             except urllib.error.HTTPError as he:
                 try:
                     err_body = he.read().decode("utf-8", errors="ignore")
-                    logger.debug(f"HTTP {he.code} en {url.split('?')[0]}: {err_body[:200]}")
+                    last_err = f"{short_host}/{model_name}: HTTP {he.code} - {err_body[:180]}"
                 except Exception:
-                    pass
+                    last_err = f"{short_host}/{model_name}: HTTP {he.code}"
                 continue
             except Exception as ex:
-                logger.debug(f"Excepción REST Gemini ({model_name}): {ex}")
+                last_err = f"{short_host}/{model_name}: {str(ex)[:140]}"
                 continue
-        return None
+        return None, last_err
+
+    @classmethod
+    def test_connection(cls) -> Dict[str, Any]:
+        """Prueba ligera de conectividad real contra la API de Gemini sin exponer la clave."""
+        api_key = cls._get_api_key()
+        if not api_key:
+            return {"configured": False, "working": False, "key_prefix": "none", "error": "GEMINI_API_KEY no configurada en las variables de entorno."}
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": "Responde únicamente con: OK"}]}],
+            "generationConfig": {"temperature": 0.0, "maxOutputTokens": 10}
+        }
+        errors = []
+        for model_name in cls.get_candidate_models():
+            txt, err = cls._call_gemini_rest(api_key, model_name, payload, timeout_sec=6.0)
+            if txt:
+                return {"configured": True, "working": True, "key_prefix": cls.get_key_prefix(), "model": model_name, "reply": txt[:40]}
+            if err:
+                errors.append(err)
+        return {"configured": True, "working": False, "key_prefix": cls.get_key_prefix(), "errors": errors}
 
     @classmethod
     def extract_from_image_bytes(cls, image_bytes: bytes) -> Tuple[bool, Dict[str, Any], Optional[str]]:
@@ -198,7 +232,9 @@ class GeminiVisionExtractor:
             if remaining <= 1.0:
                 last_error = "Tiempo máximo de consulta Gemini alcanzado; activando respaldo OCR local."
                 break
-            raw_text = cls._call_gemini_rest(api_key, model_name, rest_payload, timeout_sec=min(4.5, remaining))
+            raw_text, call_err = cls._call_gemini_rest(api_key, model_name, rest_payload, timeout_sec=min(4.5, remaining))
+            if call_err:
+                last_error = call_err
             if raw_text:
                 try:
                     clean_json = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.MULTILINE).strip()
