@@ -349,12 +349,12 @@ export const ocrAPI = {
    * sin duplicar peticiones grandes si el servidor ya respondió error o timeout.
    */
   extractGemini: (imageBase64) =>
-    apiFetch('/api/ocr/gemini', { method: 'POST', timeoutMs: 10000, body: { image_base64: imageBase64 } })
+    apiFetch('/api/ocr/gemini', { method: 'POST', timeoutMs: 15000, body: { image_base64: imageBase64 } })
       .catch((err) => {
         if (err?.name === 'AbortError' || err?.status === 413 || err?.status === 502 || err?.status === 504 || err?.status === 500) {
           throw err;
         }
-        return apiFetch('/ocr/gemini', { method: 'POST', timeoutMs: 8000, body: { image_base64: imageBase64 } });
+        return apiFetch('/ocr/gemini', { method: 'POST', timeoutMs: 10000, body: { image_base64: imageBase64 } });
       }),
 };
 

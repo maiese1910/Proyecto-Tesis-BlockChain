@@ -178,20 +178,16 @@ class GeminiVisionExtractor:
         if not api_key:
             return False, {}, "GEMINI_API_KEY no configurada; utilizando motor OCR local."
 
-        pil_image = None
-        jpeg_bytes = None
-        if image_bytes and (image_bytes.startswith(b"%PDF") or b"%PDF-" in image_bytes[:40]):
-            try:
-                import fitz
-                doc = fitz.open(stream=image_bytes, filetype="pdf")
-                if len(doc) > 0:
-                    pix = doc[0].get_pixmap(dpi=140)
-                    pil_image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-                doc.close()
-            except Exception as pdf_raster_err:
-                logger.warning(f"Aviso rasterizando PDF en GeminiVision: {pdf_raster_err}")
+        is_pdf = bool(image_bytes and (image_bytes.startswith(b"%PDF") or b"%PDF-" in image_bytes[:40]))
+        mime_type = "image/jpeg"
+        payload_bytes = None
 
-        if pil_image is None:
+        if is_pdf:
+            # Google Gemini acepta PDF nativamente (vectorial o escaneado) sin depender de PyMuPDF/fitz.
+            mime_type = "application/pdf"
+            payload_bytes = image_bytes
+        else:
+            pil_image = None
             try:
                 pil_image = Image.open(BytesIO(image_bytes))
                 if pil_image.mode not in ("RGB", "L"):
@@ -200,23 +196,23 @@ class GeminiVisionExtractor:
                 logger.error(f"Formato de imagen inválido o corrupto: {img_err}")
                 return False, {}, f"No se pudo decodificar el archivo de imagen: {str(img_err)}"
 
-        try:
-            pil_rgb = pil_image.convert("RGB")
-            if max(pil_rgb.size) > 1600:
-                pil_rgb.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
-            buf = BytesIO()
-            pil_rgb.save(buf, format="JPEG", quality=85)
-            jpeg_bytes = buf.getvalue()
-        except Exception:
-            jpeg_bytes = image_bytes
+            try:
+                pil_rgb = pil_image.convert("RGB")
+                if max(pil_rgb.size) > 1600:
+                    pil_rgb.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+                buf = BytesIO()
+                pil_rgb.save(buf, format="JPEG", quality=85)
+                payload_bytes = buf.getvalue()
+            except Exception:
+                payload_bytes = image_bytes
 
-        b64_img = base64.b64encode(jpeg_bytes).decode("utf-8")
+        b64_img = base64.b64encode(payload_bytes).decode("utf-8")
         rest_payload = {
             "contents": [{
                 "role": "user",
                 "parts": [
                     {"text": GEMINI_PROMPT_SYSTEM},
-                    {"inlineData": {"mimeType": "image/jpeg", "data": b64_img}}
+                    {"inlineData": {"mimeType": mime_type, "data": b64_img}}
                 ]
             }],
             "generationConfig": {
@@ -228,14 +224,14 @@ class GeminiVisionExtractor:
 
         candidates = cls.get_candidate_models()
         last_error = "No se pudo consultar ningún modelo de Gemini."
-        deadline = time.monotonic() + 8.5
+        deadline = time.monotonic() + 12.0
 
         for model_name in candidates:
             remaining = deadline - time.monotonic()
             if remaining <= 1.0:
                 last_error = "Tiempo máximo de consulta Gemini alcanzado; activando respaldo OCR local."
                 break
-            raw_text, call_err = cls._call_gemini_rest(api_key, model_name, rest_payload, timeout_sec=min(4.5, remaining))
+            raw_text, call_err = cls._call_gemini_rest(api_key, model_name, rest_payload, timeout_sec=min(9.0, remaining))
             if call_err:
                 last_error = call_err
             if raw_text:
