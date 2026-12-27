@@ -89,6 +89,13 @@ const MPPRECotejoModal = ({ record, onClose, onConfirmApostille, onReject, loadi
     (record?.fileUrl && record.fileUrl.toLowerCase().endsWith('.pdf'))
   );
 
+  const displayOwnerName = record.ownerName || record.owner_name || record.titular || record.accountOwner || record.formData?.nombre_completo || 'Sin titular registrado';
+  const displayCedula = record.cedula || record.accountCedula || record.account_cedula || record.formData?.cedula || 'Sin cédula';
+  const displayInstitucion = record.institucion || record.universidad || record.institution || record.formData?.institucion || record.formData?.universidad || 'No especificada';
+  const displayCarrera = record.carrera || record.formData?.carrera || record.documentType || record.document_type || 'Título Universitario';
+  const displayFechaEmision = record.fecha_emision || record.fecha || record.formData?.fecha_emision || record.formData?.fecha || 'No registrada';
+  const displaySolicitudCode = record.solicitudCode || record.solicitud_code || record.pubCode || (record.hash ? String(record.hash).slice(0, 14) : 'Sin código');
+
   const isAlreadyApostilled = Boolean(
     record.mppreVerified || (record.status || '').includes('APOSTILLADO_MPPRE')
   );
@@ -365,10 +372,10 @@ const MPPRECotejoModal = ({ record, onClose, onConfirmApostille, onReject, loadi
                 <CheckCircle2 size={16} /> Certificación Universitaria Previa Aprobada por MPPEU (GTU)
               </div>
               <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.3rem' }}>
-                <span><strong>Oficial GTU:</strong> {record.mppeuOfficer || 'Taquilla Central MPPEU'}</span>
+                <span><strong>Oficial GTU:</strong> {record.mppeuOfficer || record.verifiedBy || 'No registrado'}</span>
                 <span><strong>Fecha Cotejo:</strong> {record.mppeuDate || 'Previamente Verificado'}</span>
-                <span><strong>Tomo / Folio:</strong> Tomo {record.tomo || 'XVIII'}, Folio {record.folio || '142'}</span>
-                <span><strong>Libro de Grado:</strong> {record.libro || 'Grados 2026'}</span>
+                <span><strong>Tomo / Folio:</strong> {record.tomo || record.folio ? `Tomo ${record.tomo || 'N/A'}, Folio ${record.folio || 'N/A'}` : 'N/A'}</span>
+                <span><strong>Libro de Grado:</strong> {record.libro || 'N/A'}</span>
               </div>
             </div>
           </div>
@@ -387,31 +394,41 @@ const MPPRECotejoModal = ({ record, onClose, onConfirmApostille, onReject, loadi
               border: '1px solid var(--border)'
             }}>
               <h4 style={{ margin: '0 0 0.65rem 0', fontSize: '0.84rem', color: 'var(--color-ink-black)', textTransform: 'uppercase', letterSpacing: '0.4px', fontWeight: 700 }}>
-                Datos Civiles y Académicos del Egresado
+                Datos Civiles y Académicos Extraídos del Título
               </h4>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', fontSize: '0.85rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: '0.3rem' }}>
                   <span style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                     <User size={14} /> Titular del Grado:
                   </span>
-                  <strong style={{ color: 'var(--color-ink-black)' }}>{record.ownerName || 'N/A'}</strong>
+                  <strong style={{ color: 'var(--color-ink-black)' }}>{displayOwnerName}</strong>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: '0.3rem' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>Cédula de Identidad:</span>
-                  <strong style={{ color: 'var(--color-ink-black)' }}>{record.cedula || 'N/A'}</strong>
+                  <strong style={{ color: 'var(--color-ink-black)' }}>{displayCedula}</strong>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: '0.3rem' }}>
                   <span style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                    <Building2 size={14} /> Título / Mención:
+                    <Building2 size={14} /> Institución Emisora:
                   </span>
-                  <span style={{ fontWeight: 600, color: 'var(--color-ink-black)', textAlign: 'right', maxWidth: '240px', wordBreak: 'break-word' }}>
-                    {record.documentType || 'Título Universitario'}
+                  <span style={{ fontWeight: 600, color: 'var(--color-ink-black)', textAlign: 'right', maxWidth: '250px', wordBreak: 'break-word' }}>
+                    {displayInstitucion}
                   </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: '0.3rem' }}>
+                  <span style={{ color: 'var(--text-secondary)' }}>Título / Mención:</span>
+                  <span style={{ fontWeight: 600, color: 'var(--color-ink-black)', textAlign: 'right', maxWidth: '250px', wordBreak: 'break-word' }}>
+                    {displayCarrera}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: '0.3rem' }}>
+                  <span style={{ color: 'var(--text-secondary)' }}>Fecha de Emisión:</span>
+                  <strong style={{ color: 'var(--color-ink-black)' }}>{displayFechaEmision}</strong>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '0.1rem' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>Expediente GTU:</span>
                   <span style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--color-sienna-brown)' }}>
-                    {record.solicitudCode || 'GTU-2026-OFICIAL'}
+                    {displaySolicitudCode}
                   </span>
                 </div>
               </div>

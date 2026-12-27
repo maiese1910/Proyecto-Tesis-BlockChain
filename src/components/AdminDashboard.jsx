@@ -33,7 +33,7 @@ const AdminDashboard = ({ adminData, onSwitchToMinisterial }) => {
   const [actionLoadingHash, setActionLoadingHash] = useState(null);
   const [inspectRecord, setInspectRecord] = useState(null);
   const [inspectDocUrl, setInspectDocUrl] = useState(null);
-  const [inspectRegistry, setInspectRegistry] = useState({ libro: 'Grados 2026', tomo: 'XVIII', folio: '142' });
+  const [inspectRegistry, setInspectRegistry] = useState({ libro: '', tomo: '', folio: '' });
   const [rejectRecord, setRejectRecord] = useState(null);
   const [rejectReason, setRejectReason] = useState('Discrepancia en Folio/Tomo o datos del título respecto a la solicitud GTU');
   const [activeCertHash, setActiveCertHash] = useState(null);
@@ -116,9 +116,16 @@ const AdminDashboard = ({ adminData, onSwitchToMinisterial }) => {
             mppreVerified: Boolean(ex.mppreVerified || r.mppreVerified || String(useLocal ? r.status : ex.status).includes('APOSTILLADO_MPPRE')),
             apostilleNumber: ex.apostilleNumber || r.apostilleNumber,
             documentUrl: ex.documentUrl || ex.document_url || r.documentUrl || r.document_url || r.fileUrl,
-            tomo: r.tomo || ex.tomo || 'XVIII',
-            folio: r.folio || ex.folio || '142',
-            libro: r.libro || ex.libro || 'Grados 2026'
+            document_url: ex.document_url || ex.documentUrl || r.document_url || r.documentUrl || r.fileUrl,
+            fileUrl: ex.fileUrl || ex.documentUrl || ex.document_url || r.fileUrl || r.documentUrl || r.document_url,
+            institucion: ex.institucion || ex.universidad || ex.formData?.institucion || r.institucion || r.universidad || r.formData?.institucion || '',
+            universidad: ex.universidad || ex.institucion || ex.formData?.universidad || r.universidad || r.institucion || r.formData?.universidad || '',
+            carrera: ex.carrera || ex.formData?.carrera || r.carrera || r.formData?.carrera || '',
+            fecha_emision: ex.fecha_emision || ex.formData?.fecha_emision || r.fecha_emision || r.formData?.fecha_emision || '',
+            formData: (r.formData || ex.formData) ? { ...(r.formData || {}), ...(ex.formData || {}) } : null,
+            tomo: ex.tomo || r.tomo || '',
+            folio: ex.folio || r.folio || '',
+            libro: ex.libro || r.libro || ''
           });
         }
       });
@@ -187,9 +194,9 @@ const AdminDashboard = ({ adminData, onSwitchToMinisterial }) => {
       return;
     }
     setInspectRegistry({
-      libro: inspectRecord.libro || 'Grados 2026',
-      tomo: inspectRecord.tomo || 'XVIII',
-      folio: inspectRecord.folio || '142'
+      libro: inspectRecord.libro || '',
+      tomo: inspectRecord.tomo || '',
+      folio: inspectRecord.folio || ''
     });
     resolveDocumentUrl(inspectRecord)
       .then(url => setInspectDocUrl(url))
@@ -215,9 +222,9 @@ const AdminDashboard = ({ adminData, onSwitchToMinisterial }) => {
     if (!record?.hash) return;
     setActionLoadingHash(record.hash);
     setError('');
-    const libro = regOverride?.libro || record.libro || 'Grados 2026';
-    const tomo = regOverride?.tomo || record.tomo || 'XVIII';
-    const folio = regOverride?.folio || record.folio || '142';
+    const libro = regOverride?.libro || record.libro || '';
+    const tomo = regOverride?.tomo || record.tomo || '';
+    const folio = regOverride?.folio || record.folio || '';
     const nowIso = new Date().toISOString();
     let txHash = isPlausibleTxHash(record.txHash, record.hash) ? record.txHash : 'PENDIENTE_ANCLAJE_ONCHAIN';
     let onChainNote = '';
@@ -370,7 +377,7 @@ const AdminDashboard = ({ adminData, onSwitchToMinisterial }) => {
         operador: r.mppeuOfficer || (isGtuCertified(r) ? (r.verifiedBy || 'mppeu_agente (Auditor GTU)') : 'En cola de Taquilla GTU'),
         hash,
         txHash: tx,
-        detalle: `Libro ${r.libro || 'Grados 2026'} · Tomo ${r.tomo || 'XVIII'} · Folio ${r.folio || '142'} · ${r.sede_taquilla || r.sedeTaquilla || 'Taquilla Central GTU'}`
+        detalle: `${r.institucion || r.universidad || r.formData?.institucion || 'Institución por confirmar'} · ${r.carrera || r.formData?.carrera || r.documentType || 'Título'}${(r.libro || r.tomo || r.folio) ? ` · Libro ${r.libro || 'N/A'} · Tomo ${r.tomo || 'N/A'} · Folio ${r.folio || 'N/A'}` : ''} · ${r.sede_taquilla || r.sedeTaquilla || 'Taquilla GTU'}`
       });
 
       // Evento 2: Emisión de Apostilla Electrónica de La Haya (MPPRE)
@@ -934,8 +941,16 @@ const AdminDashboard = ({ adminData, onSwitchToMinisterial }) => {
                       </div>
 
                       <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>
-                        <strong>Documento:</strong> {rec.documentType || rec.document_type || 'Título Universitario'} ·{' '}
-                        <strong>Acta de Grado:</strong> Libro {rec.libro || 'Grados 2026'}, Tomo {rec.tomo || 'XVIII'}, Folio {rec.folio || '142'}
+                        <strong>Documento:</strong> {rec.carrera || rec.formData?.carrera || rec.documentType || rec.document_type || 'Título Universitario'}
+                        {(rec.institucion || rec.universidad || rec.formData?.institucion) && (
+                          <> · <strong>Institución:</strong> {rec.institucion || rec.universidad || rec.formData?.institucion}</>
+                        )}
+                        {(rec.fecha_emision || rec.formData?.fecha_emision) && (
+                          <> · <strong>Emisión:</strong> {rec.fecha_emision || rec.formData?.fecha_emision}</>
+                        )}
+                        {(rec.libro || rec.tomo || rec.folio) && (
+                          <> · <strong>Acta:</strong> Libro {rec.libro || 'N/A'}, Tomo {rec.tomo || 'N/A'}, Folio {rec.folio || 'N/A'}</>
+                        )}
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', fontSize: '0.75rem', color: 'var(--color-slate-gray)' }}>
@@ -1270,30 +1285,52 @@ const AdminDashboard = ({ adminData, onSwitchToMinisterial }) => {
               </button>
             </div>
 
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.6rem', marginBottom: '1rem', padding: '0.85rem', borderRadius: '12px', background: 'var(--color-fog-white)', border: '1px solid var(--border)', fontSize: '0.82rem' }}>
+              <div>
+                <span style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--color-slate-gray)', display: 'block' }}>Institución (OCR)</span>
+                <strong style={{ color: 'var(--color-ink-black)' }}>{inspectRecord.institucion || inspectRecord.universidad || inspectRecord.formData?.institucion || inspectRecord.formData?.universidad || 'No especificada'}</strong>
+              </div>
+              <div>
+                <span style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--color-slate-gray)', display: 'block' }}>Grado / Carrera (OCR)</span>
+                <strong style={{ color: 'var(--color-ink-black)' }}>{inspectRecord.carrera || inspectRecord.formData?.carrera || inspectRecord.documentType || inspectRecord.document_type || 'No especificado'}</strong>
+              </div>
+              <div>
+                <span style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--color-slate-gray)', display: 'block' }}>Fecha de Emisión (OCR)</span>
+                <strong style={{ color: 'var(--color-ink-black)' }}>{inspectRecord.fecha_emision || inspectRecord.fecha || inspectRecord.formData?.fecha_emision || 'No registrada'}</strong>
+              </div>
+              <div>
+                <span style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--color-slate-gray)', display: 'block' }}>Taquilla / Sede GTU</span>
+                <strong style={{ color: 'var(--color-ink-black)' }}>{inspectRecord.sede_taquilla || inspectRecord.sedeTaquilla || inspectRecord.formData?.sede_taquilla || 'No asignada'}</strong>
+              </div>
+            </div>
+
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.75rem', marginBottom: '1rem' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.25rem' }}>Libro de Grados</label>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.25rem' }}>Libro de Grados (opcional)</label>
                 <input
                   type="text"
                   value={inspectRegistry.libro}
+                  placeholder="Ej: Grados 2026"
                   onChange={(e) => setInspectRegistry({ ...inspectRegistry, libro: e.target.value })}
                   style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--color-fog-white)' }}
                 />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.25rem' }}>Tomo</label>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.25rem' }}>Tomo (opcional)</label>
                 <input
                   type="text"
                   value={inspectRegistry.tomo}
+                  placeholder="Ej: XXI"
                   onChange={(e) => setInspectRegistry({ ...inspectRegistry, tomo: e.target.value })}
                   style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--color-fog-white)' }}
                 />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.25rem' }}>Folio</label>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.25rem' }}>Folio (opcional)</label>
                 <input
                   type="text"
                   value={inspectRegistry.folio}
+                  placeholder="Ej: 428"
                   onChange={(e) => setInspectRegistry({ ...inspectRegistry, folio: e.target.value })}
                   style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--color-fog-white)' }}
                 />

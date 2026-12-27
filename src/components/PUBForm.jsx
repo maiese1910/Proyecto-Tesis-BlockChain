@@ -566,6 +566,18 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
           ? existingBc.status
           : 'SAREN_PUB_LIQUIDADA';
 
+      const preservedDocUrl = existingBc.documentUrl || existingBc.document_url || existingBc.fileUrl || '';
+      const preservedInstitucion = existingBc.institucion || existingBc.universidad || existingBc.formData?.institucion || existingBc.formData?.universidad || '';
+      const preservedCarrera = existingBc.carrera || existingBc.formData?.carrera || '';
+      const preservedFechaEmision = existingBc.fecha_emision || existingBc.fecha || existingBc.formData?.fecha_emision || '';
+      const mergedFormData = {
+        ...(existingBc.formData || {}),
+        ...finalFormData,
+        ...(preservedInstitucion ? { institucion: preservedInstitucion, universidad: preservedInstitucion } : {}),
+        ...(preservedCarrera ? { carrera: preservedCarrera } : {}),
+        ...(preservedFechaEmision ? { fecha_emision: preservedFechaEmision } : {})
+      };
+
       const updatedBcRecord = {
         ...existingBc,
         hash: canonicalHash,
@@ -577,6 +589,13 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
         accountNombre: user?.nombre || finalFormData.nombre_completo,
         accountEmail: user?.email || finalFormData.correo,
         documentType: existingBc.documentType || finalFormData.tramite || 'Registro de Título Universitario',
+        institucion: preservedInstitucion,
+        universidad: preservedInstitucion,
+        carrera: preservedCarrera,
+        fecha_emision: preservedFechaEmision,
+        documentUrl: preservedDocUrl,
+        document_url: preservedDocUrl,
+        fileUrl: preservedDocUrl,
         solicitudCode: existingBc.solicitudCode || pubCode,
         pubCode: pubCode,
         stablePubCode: pubCode,
@@ -597,7 +616,7 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
         txHash: existingBc.txHash || 'PENDIENTE_ANCLAJE_ONCHAIN',
         createdAt: existingBc.createdAt || nowIso,
         timestamp: existingBc.timestamp || nowIso,
-        formData: finalFormData
+        formData: mergedFormData
       };
 
       const nextBcList = [
@@ -659,6 +678,9 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
 
       // 5. Sincronizar con el Backend Flask (/blockchain/register hace merge inteligente)
       try {
+        const regDocUrl = (typeof preservedDocUrl === 'string' && preservedDocUrl.startsWith('data:') && preservedDocUrl.length > 2_800_000)
+          ? ''
+          : preservedDocUrl;
         const regRes = await blockchainAPI.register({
           hash: canonicalHash,
           pubHash: calculatedPubHash,
@@ -670,6 +692,11 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
           accountNombre: user?.nombre || finalFormData.nombre_completo,
           accountEmail: user?.email || finalFormData.correo,
           documentType: updatedBcRecord.documentType,
+          institucion: preservedInstitucion,
+          universidad: preservedInstitucion,
+          carrera: preservedCarrera,
+          fecha_emision: preservedFechaEmision,
+          documentUrl: regDocUrl,
           solicitudCode: updatedBcRecord.solicitudCode,
           pubCode: pubCode,
           sarenVerified: true,
@@ -682,7 +709,7 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
           sedeTaquilla: finalFormData.sede_taquilla,
           sedeDireccion: finalFormData.sede_direccion,
           sedeHorario: finalFormData.sede_horario,
-          formData: finalFormData
+          formData: mergedFormData
         });
         if (regRes?.verificationProof) {
           updatedBcRecord.verificationProof = regRes.verificationProof;

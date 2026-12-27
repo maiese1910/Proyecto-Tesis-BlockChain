@@ -2420,7 +2420,10 @@ const handleRegisterGtu = async (formData = null) => {
     let storedDocUrl = imagePreview;
     let storageMedium = 'local';
     try {
-      const docPayload = optimizedDocData || { dataUrl: imagePreview, blob: null, mimeType: 'image/jpeg' };
+      const fallbackMime = (typeof imagePreview === 'string' && imagePreview.startsWith('data:application/pdf'))
+        ? 'application/pdf'
+        : 'image/jpeg';
+      const docPayload = optimizedDocData || { dataUrl: imagePreview, blob: null, mimeType: fallbackMime };
       const uploadRes = await uploadDocumentToStorage(docPayload, {
         docHash,
         ownerName,
@@ -2434,6 +2437,14 @@ const handleRegisterGtu = async (formData = null) => {
     } catch (uploadErr) {
       console.warn("Aviso en custodia de storage, usando resguardo local:", uploadErr);
     }
+
+    // Evitar desbordar la cuota de localStorage (5MB) o el límite JSON de 4.5MB con DataURLs gigantes
+    // (el archivo íntegro ya quedó custodiado en IndexedDB bajo docHash y/o en Supabase Storage).
+    const isHugeDataUrl = typeof storedDocUrl === 'string' && storedDocUrl.startsWith('data:') && storedDocUrl.length > 220_000;
+    const compactLocalDocUrl = isHugeDataUrl ? '' : storedDocUrl;
+    const registerDocUrl = (typeof storedDocUrl === 'string' && storedDocUrl.startsWith('data:') && storedDocUrl.length > 2_800_000)
+      ? ''
+      : storedDocUrl;
 
     const newRecord = {
       hash: docHash,
@@ -2450,18 +2461,29 @@ const handleRegisterGtu = async (formData = null) => {
       carrera: carrera,
       fecha_emision: fecha,
       fecha: fecha,
-      documentUrl: storedDocUrl,
-      document_url: storedDocUrl,
-      fileUrl: storedDocUrl,
+      formData: {
+        nombre_completo: ownerName,
+        cedula: cedula,
+        institucion: institucion,
+        universidad: institucion,
+        carrera: carrera,
+        fecha_emision: fecha,
+        estado: estado,
+        municipio: municipio,
+        sede_taquilla: sedeTaquilla
+      },
+      documentUrl: compactLocalDocUrl,
+      document_url: compactLocalDocUrl,
+      fileUrl: compactLocalDocUrl,
       storageMedium: storageMedium,
       solicitudCode: solicitudCode,
       txHash: "PENDIENTE_ANCLAJE_ONCHAIN",
       status: "PENDIENTE_COTEJO_MPPEU",
       mppeuVerified: false,
       mppreVerified: false,
-      tomo: "XVIII",
-      folio: "142",
-      libro: "Grados 2026",
+      tomo: "",
+      folio: "",
+      libro: "",
       estado: estado,
       municipio: municipio,
       sede_taquilla: sedeTaquilla,
@@ -2510,9 +2532,9 @@ const handleRegisterGtu = async (formData = null) => {
           carrera: carrera,
           fecha_emision: fecha
         },
-        documentUrl: storedDocUrl,
-        document_url: storedDocUrl,
-        fileUrl: storedDocUrl,
+        documentUrl: compactLocalDocUrl,
+        document_url: compactLocalDocUrl,
+        fileUrl: compactLocalDocUrl,
         status: 'PENDIENTE_COTEJO_MPPEU',
         mppeuVerified: false,
         mppreVerified: false,
@@ -2559,13 +2581,14 @@ const handleRegisterGtu = async (formData = null) => {
         carrera: carrera,
         fecha_emision: fecha,
         formData: {
+          nombre_completo: ownerName,
+          cedula: cedula,
           institucion: institucion,
           universidad: institucion,
           carrera: carrera,
           fecha_emision: fecha
         },
-        documentUrl: storedDocUrl,
-        document_url: storedDocUrl,
+        documentUrl: registerDocUrl,
         solicitudCode: solicitudCode,
         estado: estado,
         municipio: municipio,

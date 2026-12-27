@@ -1114,12 +1114,32 @@ def _safe_supabase_update_record(doc_hash: str, upd_dict: dict) -> bool:
     return False
 
 
+def _safe_form_dict(val):
+    if isinstance(val, dict):
+        return val
+    if isinstance(val, str) and val.strip().startswith("{"):
+        try:
+            parsed = json.loads(val)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            pass
+    return {}
+
+
 def map_record(r):
     proof = _create_verification_proof(r)
+    fd = _safe_form_dict(r.get("form_data") or r.get("formData"))
+    doc_url = r.get("document_url") or r.get("documentUrl") or r.get("fileUrl") or ""
+    if isinstance(doc_url, str) and doc_url.endswith("?"):
+        doc_url = doc_url.rstrip("?")
+    inst = r.get("institucion") or r.get("universidad") or fd.get("institucion") or fd.get("universidad") or ""
+    car = r.get("carrera") or fd.get("carrera") or fd.get("mencion_carrera") or ""
+    fecha_em = r.get("fecha_emision") or r.get("fecha") or fd.get("fecha_emision") or fd.get("fecha") or ""
     return {
         "hash": r.get("hash"),
-        "fileHash": r.get("file_hash") or r.get("fileHash") or (r.get("form_data") or {}).get("_file_hash", "") if isinstance(r.get("form_data"), dict) else (r.get("file_hash") or r.get("fileHash") or ""),
-        "optFileHash": r.get("opt_file_hash") or r.get("optFileHash") or (r.get("form_data") or {}).get("_opt_file_hash", "") if isinstance(r.get("form_data"), dict) else (r.get("opt_file_hash") or r.get("optFileHash") or ""),
+        "fileHash": r.get("file_hash") or r.get("fileHash") or fd.get("_file_hash", ""),
+        "optFileHash": r.get("opt_file_hash") or r.get("optFileHash") or fd.get("_opt_file_hash", ""),
         "verificationProof": proof,
         "ownerName": r.get("owner_name") or r.get("ownerName"),
         "owner_name": r.get("owner_name") or r.get("ownerName"),
@@ -1130,9 +1150,9 @@ def map_record(r):
         "accountEmail": r.get("account_email") or r.get("accountEmail") or "",
         "documentType": r.get("document_type") or r.get("documentType"),
         "document_type": r.get("document_type") or r.get("documentType"),
-        "documentUrl": r.get("document_url") or r.get("documentUrl") or r.get("fileUrl") or "",
-        "document_url": r.get("document_url") or r.get("documentUrl") or r.get("fileUrl") or "",
-        "fileUrl": r.get("document_url") or r.get("documentUrl") or r.get("fileUrl") or "",
+        "documentUrl": doc_url,
+        "document_url": doc_url,
+        "fileUrl": doc_url,
         "txHash": r.get("tx_hash") or r.get("txHash"),
         "tx_hash": r.get("tx_hash") or r.get("txHash"),
         "status": r.get("status"),
@@ -1155,16 +1175,16 @@ def map_record(r):
         "tomo": r.get("tomo") or "",
         "folio": r.get("folio") or "",
         "libro": r.get("libro") or "",
-        "institucion": r.get("institucion") or (r.get("form_data") or {}).get("institucion") or (r.get("form_data") or {}).get("universidad") or "",
-        "universidad": r.get("universidad") or (r.get("form_data") or {}).get("universidad") or (r.get("form_data") or {}).get("institucion") or "",
-        "carrera": r.get("carrera") or (r.get("form_data") or {}).get("carrera") or "",
-        "fecha_emision": r.get("fecha_emision") or (r.get("form_data") or {}).get("fecha_emision") or "",
-        "estado": r.get("estado") or "",
-        "municipio": r.get("municipio") or "",
-        "sedeTaquilla": r.get("sede_taquilla") or r.get("sedeTaquilla") or "",
-        "sede_taquilla": r.get("sede_taquilla") or r.get("sedeTaquilla") or "",
-        "sedeDireccion": r.get("sede_direccion") or r.get("sedeDireccion") or "",
-        "sedeHorario": r.get("sede_horario") or r.get("sedeHorario") or "",
+        "institucion": inst,
+        "universidad": inst,
+        "carrera": car,
+        "fecha_emision": fecha_em,
+        "estado": r.get("estado") or fd.get("estado") or "",
+        "municipio": r.get("municipio") or fd.get("municipio") or "",
+        "sedeTaquilla": r.get("sede_taquilla") or r.get("sedeTaquilla") or fd.get("sede_taquilla") or "",
+        "sede_taquilla": r.get("sede_taquilla") or r.get("sedeTaquilla") or fd.get("sede_taquilla") or "",
+        "sedeDireccion": r.get("sede_direccion") or r.get("sedeDireccion") or fd.get("sede_direccion") or "",
+        "sedeHorario": r.get("sede_horario") or r.get("sedeHorario") or fd.get("sede_horario") or "",
         "countryDestiny": r.get("country_destiny") or r.get("countryDestiny") or "",
         "country_destiny": r.get("country_destiny") or r.get("countryDestiny") or "",
         "motivoApostille": r.get("motivo_apostille") or r.get("motivoApostille") or "",
@@ -1177,7 +1197,7 @@ def map_record(r):
         "paymentStatus": r.get("payment_status") or r.get("paymentStatus") or "",
         "bancoReceptor": r.get("banco_receptor") or r.get("bancoReceptor") or "",
         "montoArancel": r.get("monto_arancel") or r.get("montoArancel") or "",
-        "formData": r.get("form_data") or r.get("formData") or None
+        "formData": fd or None
     }
 
 # ─── Checklist SAREN / MPPEU ────────────────────────────────────────────────
@@ -2835,8 +2855,10 @@ def upload_document():
                     {"content-type": content_type, "upsert": "true"}
                 )
                 pub_info = supabase.storage.from_("documentos").get_public_url(f"titulos/{filename}")
-                if pub_info:
-                    supabase_url_res = pub_info
+                if isinstance(pub_info, dict):
+                    pub_info = pub_info.get("publicUrl") or pub_info.get("public_url") or ""
+                if isinstance(pub_info, str) and pub_info.strip():
+                    supabase_url_res = pub_info.strip().rstrip("?")
             except Exception as se:
                 logger.warning(f"No se pudo sincronizar a Supabase Storage: {se}")
 
@@ -2862,6 +2884,23 @@ def upload_document():
                 elif len(file_bytes) <= 450_000:
                     inline_b64 = base64.b64encode(file_bytes).decode("ascii")
                     inline_data_url = f"data:application/pdf;base64,{inline_b64}"
+                else:
+                    # PDF > 450 KB sin Supabase Storage: rasterizar 1ra página a JPEG ligero para vista previa admin
+                    try:
+                        import fitz
+                        from PIL import Image
+                        pdf_doc = fitz.open(stream=file_bytes, filetype="pdf")
+                        if len(pdf_doc) > 0:
+                            pix = pdf_doc[0].get_pixmap(dpi=130)
+                            img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+                            img.thumbnail((1200, 1200))
+                            buf = io.BytesIO()
+                            img.save(buf, format="JPEG", quality=74, optimize=True)
+                            inline_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+                            inline_data_url = f"data:image/jpeg;base64,{inline_b64}"
+                        pdf_doc.close()
+                    except Exception:
+                        pass
             except Exception as ie:
                 logger.debug(f"No se pudo generar inlineDataUrl de respaldo: {ie}")
 
@@ -2934,19 +2973,54 @@ def _merge_records_lists(list_a, list_b):
             is_mppeu = bool(cur.get('mppeuVerified') or item.get('mppeuVerified') or 'CERTIFICADO' in str(chosen_status) or 'APOSTILLADO' in str(chosen_status) or 'Verificado' in str(chosen_status))
             is_mppre = bool(cur.get('mppreVerified') or item.get('mppreVerified') or 'APOSTILLADO' in str(chosen_status))
             chosen_tx = item.get('txHash') if (item.get('txHash') and 'PENDIENTE' not in str(item.get('txHash'))) else (cur.get('txHash') or item.get('txHash') or '0xPENDIENTE_COTEJO')
+            chosen_doc_url = (
+                item.get('documentUrl') or item.get('document_url') or item.get('fileUrl')
+                or cur.get('documentUrl') or cur.get('document_url') or cur.get('fileUrl') or ''
+            )
+            cur_fd = _safe_form_dict(cur.get('formData') or cur.get('form_data'))
+            item_fd = _safe_form_dict(item.get('formData') or item.get('form_data'))
+            merged_fd = {**cur_fd, **item_fd} or None
+            chosen_inst = (
+                item.get('institucion') or item.get('universidad')
+                or cur.get('institucion') or cur.get('universidad')
+                or (merged_fd or {}).get('institucion') or (merged_fd or {}).get('universidad') or ''
+            )
+            chosen_car = (
+                item.get('carrera') or cur.get('carrera')
+                or (merged_fd or {}).get('carrera') or (merged_fd or {}).get('mencion_carrera') or ''
+            )
+            chosen_fecha = (
+                item.get('fecha_emision') or cur.get('fecha_emision')
+                or (merged_fd or {}).get('fecha_emision') or (merged_fd or {}).get('fecha') or ''
+            )
             merged[h].update({
                 'ownerName': item.get('ownerName') or cur.get('ownerName'),
+                'owner_name': item.get('owner_name') or item.get('ownerName') or cur.get('owner_name') or cur.get('ownerName'),
                 'cedula': item.get('cedula') or cur.get('cedula'),
                 'documentType': item.get('documentType') or cur.get('documentType'),
+                'document_type': item.get('document_type') or item.get('documentType') or cur.get('document_type') or cur.get('documentType'),
+                'institucion': chosen_inst,
+                'universidad': chosen_inst,
+                'carrera': chosen_car,
+                'fecha_emision': chosen_fecha,
+                'tomo': item.get('tomo') or cur.get('tomo') or '',
+                'folio': item.get('folio') or cur.get('folio') or '',
+                'libro': item.get('libro') or cur.get('libro') or '',
                 'status': chosen_status,
                 'mppeuVerified': is_mppeu,
+                'mppeuOfficer': item.get('mppeuOfficer') or cur.get('mppeuOfficer'),
+                'mppeuDate': item.get('mppeuDate') or cur.get('mppeuDate'),
                 'mppreVerified': is_mppre,
+                'mppreOfficer': item.get('mppreOfficer') or cur.get('mppreOfficer'),
+                'mppreDate': item.get('mppreDate') or cur.get('mppreDate'),
+                'verifiedBy': item.get('verifiedBy') or cur.get('verifiedBy'),
                 'apostilleNumber': item.get('apostilleNumber') or cur.get('apostilleNumber'),
                 'solicitudCode': item.get('solicitudCode') or cur.get('solicitudCode'),
                 'txHash': chosen_tx,
                 'timestamp': cur.get('timestamp') or item.get('timestamp'),
-                'documentUrl': item.get('documentUrl') or cur.get('documentUrl') or item.get('document_url') or cur.get('document_url'),
-                'document_url': item.get('document_url') or cur.get('document_url') or item.get('documentUrl') or cur.get('documentUrl'),
+                'documentUrl': chosen_doc_url,
+                'document_url': chosen_doc_url,
+                'fileUrl': chosen_doc_url,
                 'estado': item.get('estado') or cur.get('estado'),
                 'municipio': item.get('municipio') or cur.get('municipio'),
                 'sede_taquilla': item.get('sede_taquilla') or cur.get('sede_taquilla') or item.get('sedeTaquilla') or cur.get('sedeTaquilla'),
@@ -2956,13 +3030,14 @@ def _merge_records_lists(list_a, list_b):
                 'countryDestiny': item.get('countryDestiny') or cur.get('countryDestiny') or item.get('country_destiny') or cur.get('country_destiny'),
                 'country_destiny': item.get('country_destiny') or cur.get('country_destiny') or item.get('countryDestiny') or cur.get('countryDestiny'),
                 'sarenVerified': bool(item.get('sarenVerified') or cur.get('sarenVerified') or item.get('saren_verified') or cur.get('saren_verified') or item.get('pubCode') or cur.get('pubCode')),
+                'saren_verified': bool(item.get('saren_verified') or cur.get('saren_verified') or item.get('sarenVerified') or cur.get('sarenVerified') or item.get('pubCode') or cur.get('pubCode')),
                 'pubCode': item.get('pubCode') or cur.get('pubCode') or item.get('pub_code') or cur.get('pub_code') or '',
                 'pubHash': item.get('pubHash') or cur.get('pubHash') or item.get('pub_hash') or cur.get('pub_hash') or '',
                 'paymentReference': item.get('paymentReference') or cur.get('paymentReference') or item.get('payment_reference') or cur.get('payment_reference') or '',
                 'paymentStatus': item.get('paymentStatus') or cur.get('paymentStatus') or item.get('payment_status') or cur.get('payment_status') or '',
                 'bancoReceptor': item.get('bancoReceptor') or cur.get('bancoReceptor') or item.get('banco_receptor') or cur.get('banco_receptor') or '',
                 'montoArancel': item.get('montoArancel') or cur.get('montoArancel') or item.get('monto_arancel') or cur.get('monto_arancel') or '',
-                'formData': item.get('formData') or cur.get('formData') or item.get('form_data') or cur.get('form_data')
+                'formData': merged_fd
             })
     return list(merged.values())
 

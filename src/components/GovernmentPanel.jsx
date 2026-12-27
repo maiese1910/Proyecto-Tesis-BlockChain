@@ -314,6 +314,12 @@ const GovernmentPanel = ({ adminData }) => {
               apostilleNumber: existing.apostilleNumber || r.apostilleNumber,
               documentUrl: existing.documentUrl || existing.document_url || r.documentUrl || r.document_url || r.fileUrl,
               document_url: existing.document_url || existing.documentUrl || r.document_url || r.documentUrl || r.fileUrl,
+              fileUrl: existing.fileUrl || existing.documentUrl || existing.document_url || r.fileUrl || r.documentUrl || r.document_url,
+              institucion: existing.institucion || existing.universidad || existing.formData?.institucion || r.institucion || r.universidad || r.formData?.institucion || '',
+              universidad: existing.universidad || existing.institucion || existing.formData?.universidad || r.universidad || r.institucion || r.formData?.universidad || '',
+              carrera: existing.carrera || existing.formData?.carrera || r.carrera || r.formData?.carrera || '',
+              fecha_emision: existing.fecha_emision || existing.formData?.fecha_emision || r.fecha_emision || r.formData?.fecha_emision || '',
+              formData: (r.formData || existing.formData) ? { ...(r.formData || {}), ...(existing.formData || {}) } : null,
               sede_taquilla: existing.sede_taquilla || existing.sedeTaquilla || r.sede_taquilla || r.sedeTaquilla,
               estado: existing.estado || r.estado,
               municipio: existing.municipio || r.municipio
@@ -5350,19 +5356,25 @@ ${web3Account ? `Billetera Web3 Auditor: ${web3Account}` : 'Firma Custodial de R
 
                   </div>
 
-                  <p style={{ fontSize: '9pt' }}><strong>Nombre Solicitante:</strong> {activePUBRecord.ownerName || activePUBRecord.owner_name}</p>
+                  <p style={{ fontSize: '9pt' }}><strong>Nombre Solicitante:</strong> {activePUBRecord.ownerName || activePUBRecord.owner_name || activePUBRecord.formData?.nombre_completo || 'No especificado'}</p>
 
-                  <p style={{ fontSize: '9pt' }}><strong>Cédula:</strong> {activePUBRecord.cedula}</p>
+                  <p style={{ fontSize: '9pt' }}><strong>Cédula:</strong> {activePUBRecord.cedula || activePUBRecord.formData?.cedula || 'No especificada'}</p>
 
-                  <p style={{ fontSize: '9pt' }}><strong>Código PUB / GTU:</strong> {activePUBRecord.pubCode || activePUBRecord.solicitudCode || 'GTU-2026-USM'}</p>
+                  <p style={{ fontSize: '9pt' }}><strong>Institución Emisora (OCR):</strong> {activePUBRecord.institucion || activePUBRecord.universidad || activePUBRecord.formData?.institucion || activePUBRecord.formData?.universidad || 'No especificada'}</p>
 
-                  <p style={{ fontSize: '9pt' }}><strong>Referencia Bancaria / Banco:</strong> {activePUBRecord.paymentReference || activePUBRecord.formData?.referencia_bancaria || 'Conciliada'} · {activePUBRecord.bancoReceptor || activePUBRecord.formData?.banco_destino || 'Banco de Venezuela'}</p>
+                  <p style={{ fontSize: '9pt' }}><strong>Grado / Carrera (OCR):</strong> {activePUBRecord.carrera || activePUBRecord.formData?.carrera || activePUBRecord.documentType || activePUBRecord.document_type || 'No especificada'}</p>
+
+                  <p style={{ fontSize: '9pt' }}><strong>Fecha de Emisión (OCR):</strong> {activePUBRecord.fecha_emision || activePUBRecord.fecha || activePUBRecord.formData?.fecha_emision || 'No registrada'}</p>
+
+                  <p style={{ fontSize: '9pt' }}><strong>Código PUB / GTU:</strong> {activePUBRecord.pubCode || activePUBRecord.solicitudCode || activePUBRecord.solicitud_code || 'Sin código'}</p>
+
+                  <p style={{ fontSize: '9pt' }}><strong>Referencia Bancaria / Banco:</strong> {activePUBRecord.paymentReference || activePUBRecord.formData?.referencia_bancaria || 'Pendiente de pago PUB'}{(activePUBRecord.bancoReceptor || activePUBRecord.formData?.banco_destino) ? ` · ${activePUBRecord.bancoReceptor || activePUBRecord.formData?.banco_destino}` : ''}</p>
 
                   <p style={{ fontSize: '9pt' }}><strong>Hash Blockchain SHA-256:</strong> <span style={{ fontFamily: 'monospace', fontSize: '8pt' }}>{activePUBRecord.hash}</span></p>
 
-                  <p style={{ fontSize: '9pt' }}><strong>Monto Liquidado SAREN:</strong> Bs. {activePUBRecord.montoArancel || activePUBRecord.formData?.monto || '210,00'} (Arancel Fiscal)</p>
+                  <p style={{ fontSize: '9pt' }}><strong>Monto Liquidado SAREN:</strong> {(activePUBRecord.montoArancel || activePUBRecord.formData?.monto) ? `Bs. ${activePUBRecord.montoArancel || activePUBRecord.formData?.monto} (Arancel Fiscal)` : 'Pendiente de liquidación'}</p>
 
-                  <p style={{ fontSize: '9pt' }}><strong>Auditor Firmante:</strong> {activePUBRecord.verifiedBy || currentAuditorName} ({currentAuditorCargo})</p>
+                  <p style={{ fontSize: '9pt' }}><strong>Auditor Firmante:</strong> {activePUBRecord.verifiedBy || 'Pendiente de revisión ministerial'}</p>
 
                 </div>
 

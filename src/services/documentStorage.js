@@ -363,7 +363,7 @@ export async function uploadDocumentToStorage(optimizedDoc, metadata = {}) {
           .getPublicUrl(storagePath);
 
         if (pubData && pubData.publicUrl) {
-          uploadedUrl = pubData.publicUrl;
+          uploadedUrl = pubData.publicUrl.replace(/\?$/, '');
           storageType = 'supabase';
         }
       } else if (error) {
@@ -476,7 +476,8 @@ export async function resolveFallbackDocumentUrl(record, failedUrl = null) {
 export async function resolveDocumentUrl(record) {
   if (!record) return null;
 
-  const directUrl = record.documentUrl || record.document_url || record.fileUrl || record.pergaminoUrl || record.docUrl;
+  const rawDirect = record.documentUrl || record.document_url || record.fileUrl || record.pergaminoUrl || record.docUrl || record.formData?.documentUrl || record.form_data?.document_url;
+  const directUrl = typeof rawDirect === 'string' ? rawDirect.trim().replace(/\?$/, '') : '';
 
   // 1. DataURL inline siempre es válida y sin latencia de red
   if (directUrl && directUrl.startsWith('data:')) {
