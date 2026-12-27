@@ -1186,7 +1186,7 @@ const ValidationFloatingModal = ({
           >
             <AlertCircle size={18} style={{ color: "#b45309", flexShrink: 0, marginTop: "2px" }} />
             <div style={{ fontSize: "0.8rem", lineHeight: "1.45", color: "#78350f" }}>
-              <strong>Requisito Ministerial:</strong> Todos los datos deben coincidir con tu pergamino físico original y debes seleccionar la taquilla oficial donde consignarás el título para el cotejo presencial.
+              <strong>Aviso de Extracción Asistida por Inteligencia Artificial:</strong> Los datos presentados fueron generados automáticamente por un modelo de visión artificial (IA), el cual puede presentar errores u omisiones de lectura en tipografías caligráficas, sellos o documentos escaneados. Por requisito ministerial, es responsabilidad exclusiva del graduando revisar y cotejar cuidadosamente cada campo contra su pergamino físico original antes de confirmar la solicitud y seleccionar la taquilla oficial para el cotejo presencial.
             </div>
           </div>
 
