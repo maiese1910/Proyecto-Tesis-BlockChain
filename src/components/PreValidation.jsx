@@ -426,50 +426,22 @@ const PreValidation = ({ user, onNavigate, onVerifyHash }) => {
       setHasValidated(true);
       setChecklist(buildDynamicChecklist(activeRecord, user, metrics));
 
-      // Persistir la huella SHA-256 real del archivo auditado para que sea 100% verificable en BlockchainVerifier
-      if (metrics?.quickHash) {
+      // Actualizar auditoría forense solo si ya existe un expediente real creado desde el Escáner OCR
+      // (evita crear registros fantasma PRE-... sin archivo adjunto ni datos reales en la cola GTU admin).
+      if (metrics?.quickHash && activeRecord?.hash) {
         try {
-          const targetHash = activeRecord?.hash || metrics.quickHash;
-          const ownerName = activeRecord?.ownerName || user?.nombre || 'Graduando USM';
-          const cedula = activeRecord?.cedula || user?.cedula || 'V-00.000.000';
-          const docType = activeRecord?.documentType || `Pre-Validación Documental (${file.name})`;
-          const solicitudCode = activeRecord?.solicitudCode || `PRE-${new Date().getFullYear()}-USM-${Math.floor(1000 + Math.random() * 9000)}`;
-          const nowIso = new Date().toISOString();
-
+          const targetHash = activeRecord.hash;
           const bcList = JSON.parse(localStorage.getItem('usm_blockchain_records') || '[]');
-          const prevRec = bcList.find(r => (r.hash || '').toUpperCase() === targetHash.toUpperCase()) || activeRecord || {};
+          const prevRec = bcList.find(r => (r.hash || '').toUpperCase() === targetHash.toUpperCase()) || activeRecord;
           const savedRec = {
             ...prevRec,
-            hash: targetHash,
-            fileHash: metrics.quickHash,
-            ownerName,
-            cedula,
-            accountCedula: user?.cedula || cedula,
-            accountNombre: user?.nombre || ownerName,
-            accountEmail: user?.email || '',
-            documentType: docType,
-            solicitudCode,
-            status: prevRec.status || 'PENDIENTE_COTEJO_MPPEU',
-            txHash: prevRec.txHash || 'PENDIENTE_ANCLAJE_ONCHAIN',
-            forensicAudit: metrics,
-            createdAt: prevRec.createdAt || nowIso
+            fileHash: prevRec.fileHash || metrics.quickHash,
+            forensicAudit: metrics
           };
           localStorage.setItem('usm_blockchain_records', JSON.stringify([
             savedRec,
             ...bcList.filter(r => (r.hash || '').toUpperCase() !== targetHash.toUpperCase())
           ].slice(0, 60)));
-
-          await blockchainAPI.register({
-            hash: targetHash,
-            fileHash: metrics.quickHash,
-            ownerName,
-            cedula,
-            accountCedula: user?.cedula || cedula,
-            accountNombre: user?.nombre || ownerName,
-            accountEmail: user?.email || '',
-            documentType: docType,
-            solicitudCode
-          }).catch(() => {});
         } catch (_) {}
       }
 

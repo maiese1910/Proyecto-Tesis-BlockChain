@@ -338,41 +338,21 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
                   />
                 )
               ) : (
-                /* Pergamino Simulado de Resguardo si no hubo imagen previa */
                 <div style={{
-                  padding: '2.5rem 2rem',
-                  maxWidth: '380px',
-                  background: 'linear-gradient(135deg, #fffdfa 0%, #f7f1e5 100%)',
-                  borderRadius: '10px',
-                  border: '2px solid rgba(93, 42, 26, 0.25)',
-                  boxShadow: '0 8px 24px rgba(0,0,0,0.15)',
+                  padding: '2.25rem 1.75rem',
+                  maxWidth: '400px',
+                  background: '#24292f',
+                  borderRadius: '12px',
+                  border: '1px dashed rgba(255, 255, 255, 0.25)',
                   textAlign: 'center',
-                  color: 'var(--color-ink-black)',
-                  transform: `scale(${zoom}) rotate(${rotation}deg)`
+                  color: '#f3f4f6'
                 }}>
-                  <div style={{ width: 44, height: 44, borderRadius: '50%', background: 'var(--color-blush-peach)', border: '1px solid rgba(93, 42, 26, 0.3)', margin: '0 auto 0.75rem auto', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-sienna-brown)' }}>
-                    <Stamp size={24} />
-                  </div>
-                  <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '1px', color: 'var(--color-sienna-brown)' }}>
-                    República Bolivariana de Venezuela
-                  </span>
-                  <h4 style={{ margin: '0.2rem 0 0.5rem 0', fontFamily: 'var(--font-serif)', fontSize: '1.05rem', color: 'var(--color-ink-black)' }}>
-                    Universidad Santa María
+                  <FileText size={36} style={{ margin: '0 auto 0.85rem auto', opacity: 0.75, color: '#fbbf24' }} />
+                  <h4 style={{ margin: '0 0 0.5rem 0', fontSize: '0.98rem', fontWeight: 600, color: '#ffffff' }}>
+                    Archivo digital no adjunto en este expediente
                   </h4>
-                  <div style={{ margin: '0.8rem 0', padding: '0.6rem', borderTop: '1px solid rgba(93, 42, 26, 0.15)', borderBottom: '1px solid rgba(93, 42, 26, 0.15)' }}>
-                    <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--color-slate-gray)' }}>Confiere el título a:</p>
-                    <p style={{ margin: '0.2rem 0', fontSize: '0.98rem', fontWeight: 700, color: 'var(--color-ink-black)' }}>
-                      {record.ownerName}
-                    </p>
-                    <p style={{ margin: 0, fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-sienna-brown)' }}>
-                      {record.cedula}
-                    </p>
-                  </div>
-                  <p style={{ margin: 0, fontSize: '0.82rem', fontWeight: 600, fontStyle: 'italic', color: 'var(--color-ink-black)' }}>
-                    {record.documentType || 'Ingeniero de Sistemas'}
-                  </p>
-                  <p style={{ margin: '0.6rem 0 0 0', fontSize: '0.68rem', color: 'var(--color-slate-gray)' }}>
-                    Tomo {record.tomo || 'XVIII'} · Folio {record.folio || '142'} · Libro {record.libro || 'Grados 2026'}
+                  <p style={{ margin: 0, fontSize: '0.78rem', lineHeight: 1.5, color: '#d1d5db' }}>
+                    Este registro fue creado sin archivo adjunto o desde un módulo previo al escaneo. Para cotejar el documento real (PDF o imagen), el graduando debe cargarlo desde <strong>1. Digitalizar Título (IA)</strong>.
                   </p>
                 </div>
               )}
@@ -390,7 +370,6 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
               fontSize: '0.76rem',
               color: 'var(--color-sienna-brown)'
             }}>
-              <Sparkles size={16} style={{ flexShrink: 0 }} />
               <span>
                 <strong>Instrucción SoD:</strong> Contrasta con la lupa los rasgos caligráficos del pergamino físico contra este documento antes de estampar la firma blockchain.
               </span>
@@ -439,7 +418,9 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
                   </div>
                   <div style={{ background: 'var(--color-fog-white)', padding: '0.55rem 0.75rem', borderRadius: '10px', border: '1px solid var(--border)' }}>
                     <span style={{ fontSize: '0.7rem', color: 'var(--color-slate-gray)', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 600 }}>Institución:</span>
-                    <p style={{ margin: '0.1rem 0 0 0', fontWeight: 600, color: 'var(--color-ink-black)' }}>Universidad Santa María</p>
+                    <p style={{ margin: '0.1rem 0 0 0', fontWeight: 600, color: 'var(--color-ink-black)' }}>
+                      {record.institucion || record.universidad || record.institution || record.formData?.universidad || 'No especificada'}
+                    </p>
                   </div>
                 </div>
 
@@ -453,15 +434,15 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
                   <div style={{ background: 'var(--color-fog-white)', padding: '0.45rem 0.55rem', borderRadius: '8px', border: '1px solid var(--border)', textAlign: 'center' }}>
                     <span style={{ fontSize: '0.68rem', color: 'var(--color-slate-gray)', textTransform: 'uppercase', fontWeight: 600 }}>Tomo</span>
-                    <p style={{ margin: 0, fontWeight: 700, color: 'var(--color-sienna-brown)' }}>{record.tomo || 'XVIII'}</p>
+                    <p style={{ margin: 0, fontWeight: 700, color: 'var(--color-sienna-brown)' }}>{record.tomo || 'N/A'}</p>
                   </div>
                   <div style={{ background: 'var(--color-fog-white)', padding: '0.45rem 0.55rem', borderRadius: '8px', border: '1px solid var(--border)', textAlign: 'center' }}>
                     <span style={{ fontSize: '0.68rem', color: 'var(--color-slate-gray)', textTransform: 'uppercase', fontWeight: 600 }}>Folio</span>
-                    <p style={{ margin: 0, fontWeight: 700, color: 'var(--color-sienna-brown)' }}>{record.folio || '142'}</p>
+                    <p style={{ margin: 0, fontWeight: 700, color: 'var(--color-sienna-brown)' }}>{record.folio || 'N/A'}</p>
                   </div>
                   <div style={{ background: 'var(--color-fog-white)', padding: '0.45rem 0.55rem', borderRadius: '8px', border: '1px solid var(--border)', textAlign: 'center' }}>
                     <span style={{ fontSize: '0.68rem', color: 'var(--color-slate-gray)', textTransform: 'uppercase', fontWeight: 600 }}>Libro</span>
-                    <p style={{ margin: 0, fontWeight: 700, color: 'var(--color-sienna-brown)' }}>{record.libro || '2026'}</p>
+                    <p style={{ margin: 0, fontWeight: 700, color: 'var(--color-sienna-brown)' }}>{record.libro || 'N/A'}</p>
                   </div>
                 </div>
 
