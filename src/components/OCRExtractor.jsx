@@ -2068,6 +2068,16 @@ const handleProcess = async () => {
     const targetB64 = optimizedBase64 || imageBase64;
     const isPdf = (targetB64 && targetB64.startsWith("JVBERi0")) || (ocrSourceImg && ocrSourceImg.startsWith("data:application/pdf"));
 
+    // Vercel Serverless tiene un límite estricto de 4.5 MB por petición HTTP (base64 agrega ~33% de peso).
+    const payloadApproxBytes = targetB64 ? targetB64.length : 0;
+    if (isPdf && payloadApproxBytes > 4_200_000) {
+      const mbSize = ((payloadApproxBytes * 0.75) / (1024 * 1024)).toFixed(1);
+      setError(`Este PDF pesa aprox. ${mbSize} MB y supera el límite de 3 MB para procesamiento directo en la nube. Sube una versión más liviana o una foto/captura (JPG/PNG) del pergamino.`);
+      setProcessing(false);
+      setOcrProgressText("");
+      return;
+    }
+
     setCurrentStep(1);
     await new Promise(r => setTimeout(r, 60));
 
@@ -2140,7 +2150,13 @@ const handleProcess = async () => {
           }
         }
       } catch (srvErr) {
-        console.info("Gemini en servidor omitido/timeout, pasando a extracción OCR local:", srvErr?.message || srvErr);
+        const status = srvErr?.status;
+        if (status === 413) {
+          setError("El archivo supera el límite de tamaño del servidor (máx. ~3 MB en PDF). Intenta subir una foto o captura JPG/PNG del título.");
+        } else if (status === 429) {
+          setError("El servicio de IA alcanzó temporalmente el límite de solicitudes simultáneas. Espera unos segundos e intenta nuevamente.");
+        }
+        console.warn("Gemini en servidor omitido/timeout, pasando a extracción OCR local:", status || "", srvErr?.message || srvErr);
       }
     }
 
