@@ -123,7 +123,7 @@ class GeminiVisionExtractor:
             "Content-Type": "application/json",
             "x-goog-api-key": api_key
         }
-        last_err = None
+        endpoint_errors = []
 
         for url in endpoints:
             short_host = url.split("/v1")[0].replace("https://", "")
@@ -136,18 +136,18 @@ class GeminiVisionExtractor:
                         parts = candidates[0].get("content", {}).get("parts") or []
                         if parts and parts[0].get("text"):
                             return parts[0]["text"].strip(), None
-                    last_err = f"{short_host}/{model_name}: respuesta vacía"
+                    endpoint_errors.append(f"{short_host}/{model_name}: respuesta vacía")
             except urllib.error.HTTPError as he:
                 try:
                     err_body = he.read().decode("utf-8", errors="ignore")
-                    last_err = f"{short_host}/{model_name}: HTTP {he.code} - {err_body[:180]}"
+                    endpoint_errors.append(f"{short_host}/{model_name}: HTTP {he.code} - {err_body[:200]}")
                 except Exception:
-                    last_err = f"{short_host}/{model_name}: HTTP {he.code}"
+                    endpoint_errors.append(f"{short_host}/{model_name}: HTTP {he.code}")
                 continue
             except Exception as ex:
-                last_err = f"{short_host}/{model_name}: {str(ex)[:140]}"
+                endpoint_errors.append(f"{short_host}/{model_name}: {str(ex)[:140]}")
                 continue
-        return None, last_err
+        return None, " | ".join(endpoint_errors) if endpoint_errors else None
 
     @classmethod
     def test_connection(cls) -> Dict[str, Any]:
