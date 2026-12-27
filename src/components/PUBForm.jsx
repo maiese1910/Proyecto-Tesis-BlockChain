@@ -284,10 +284,14 @@ const PUBForm = ({ user, initialData, onVerifyHash, onNavigate }) => {
     const taqName = recordToLink?.sede_taquilla || recordToLink?.sedeTaquilla || initialData?.sede_taquilla || recForm.sede_taquilla || foundEst.taquillas[0].nombre;
     const foundTaq = foundEst.taquillas.find(t => t.nombre === taqName) || foundEst.taquillas[0];
 
-    const immutableCedula = recordToLink?.cedula || initialData?.cedula || user?.cedula || 'V-28.315.101';
-    const fullName = recordToLink?.ownerName || recordToLink?.owner_name || initialData?.nombre_completo || user?.nombre || 'Graduando USM';
-    const phone = recForm.telefono || initialData?.telefono || user?.telefono || '0414-2831510';
-    const email = recForm.correo || initialData?.correo || user?.email || 'graduando@usm.edu.ve';
+    const immutableCedula = recordToLink?.cedula || initialData?.cedula || user?.cedula || '';
+    const fullName = recordToLink?.ownerName || recordToLink?.owner_name || initialData?.nombre_completo || user?.nombre || '';
+    const rawPhone = recForm.telefono || initialData?.telefono || user?.telefono || '';
+    const cleanPhoneDigits = String(rawPhone).replace(/\D/g, '');
+    const phone = cleanPhoneDigits.length === 11
+      ? `${cleanPhoneDigits.slice(0, 4)}-${cleanPhoneDigits.slice(4)}`
+      : (cleanPhoneDigits.length > 11 ? `${cleanPhoneDigits.slice(0, 4)}-${cleanPhoneDigits.slice(4, 11)}` : rawPhone);
+    const email = recForm.correo || initialData?.correo || user?.email || '';
 
     return {
       nombre_completo: fullName,

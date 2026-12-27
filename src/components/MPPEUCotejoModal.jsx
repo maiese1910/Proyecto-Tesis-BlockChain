@@ -76,6 +76,12 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
     setRotation(0);
   };
 
+  const displayOwnerName = record.ownerName || record.owner_name || record.titular || record.accountOwner || record.formData?.nombre_completo || 'Sin titular registrado';
+  const displayCedula = record.cedula || record.accountCedula || record.account_cedula || record.formData?.cedula || 'Sin cédula';
+  const displayInstitucion = record.institucion || record.universidad || record.institution || record.formData?.institucion || record.formData?.universidad || 'No especificada';
+  const displayCarrera = record.documentType || record.document_type || record.carrera || record.formData?.carrera || 'Título de Grado Académico';
+  const displaySolicitudCode = record.solicitudCode || record.solicitud_code || record.pubCode || (record.hash ? String(record.hash).slice(0, 14) : 'Sin código');
+
   const isRemoteStorage = docImage && (docImage.startsWith('http://') || docImage.startsWith('https://'));
 
   return createPortal(
@@ -155,7 +161,7 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
                 </span>
               </div>
               <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.78rem', color: 'var(--color-slate-gray)' }}>
-                Expediente: <strong style={{ color: 'var(--color-ink-black)' }}>{record.solicitudCode || 'GTU-2026-USM-8492'}</strong> · Contrastación del pergamino digital custodiado vs. título físico original
+                Expediente: <strong style={{ color: 'var(--color-ink-black)' }}>{displaySolicitudCode}</strong> · Contrastación del pergamino digital custodiado vs. título físico original
               </p>
             </div>
           </div>
@@ -407,19 +413,19 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
                 <div style={{ background: 'var(--color-fog-white)', padding: '0.65rem 0.85rem', borderRadius: '10px', border: '1px solid var(--border)' }}>
                   <span style={{ fontSize: '0.7rem', color: 'var(--color-slate-gray)', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 600 }}>Titular del Título:</span>
                   <p style={{ margin: '0.15rem 0 0 0', fontWeight: 700, fontSize: '0.94rem', color: 'var(--color-ink-black)' }}>
-                    {record.ownerName}
+                    {displayOwnerName}
                   </p>
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
                   <div style={{ background: 'var(--color-fog-white)', padding: '0.55rem 0.75rem', borderRadius: '10px', border: '1px solid var(--border)' }}>
                     <span style={{ fontSize: '0.7rem', color: 'var(--color-slate-gray)', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 600 }}>Cédula:</span>
-                    <p style={{ margin: '0.1rem 0 0 0', fontWeight: 600, color: 'var(--color-ink-black)' }}>{record.cedula}</p>
+                    <p style={{ margin: '0.1rem 0 0 0', fontWeight: 600, color: 'var(--color-ink-black)' }}>{displayCedula}</p>
                   </div>
                   <div style={{ background: 'var(--color-fog-white)', padding: '0.55rem 0.75rem', borderRadius: '10px', border: '1px solid var(--border)' }}>
                     <span style={{ fontSize: '0.7rem', color: 'var(--color-slate-gray)', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 600 }}>Institución:</span>
                     <p style={{ margin: '0.1rem 0 0 0', fontWeight: 600, color: 'var(--color-ink-black)' }}>
-                      {record.institucion || record.universidad || record.institution || record.formData?.universidad || 'No especificada'}
+                      {displayInstitucion}
                     </p>
                   </div>
                 </div>
@@ -427,7 +433,7 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
                 <div style={{ background: 'var(--color-fog-white)', padding: '0.65rem 0.85rem', borderRadius: '10px', border: '1px solid var(--border)' }}>
                   <span style={{ fontSize: '0.7rem', color: 'var(--color-slate-gray)', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 600 }}>Grado / Carrera:</span>
                   <p style={{ margin: '0.15rem 0 0 0', fontWeight: 600, color: 'var(--color-ink-black)' }}>
-                    {record.documentType || 'Título de Grado Académico'}
+                    {displayCarrera}
                   </p>
                 </div>
 
