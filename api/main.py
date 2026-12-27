@@ -1152,9 +1152,13 @@ def map_record(r):
         "mppreOfficer": r.get("mppre_officer"),
         "mppreDate": r.get("mppre_date"),
         "apostilleNumber": r.get("apostille_number"),
-        "tomo": r.get("tomo"),
-        "folio": r.get("folio"),
-        "libro": r.get("libro"),
+        "tomo": r.get("tomo") or "",
+        "folio": r.get("folio") or "",
+        "libro": r.get("libro") or "",
+        "institucion": r.get("institucion") or (r.get("form_data") or {}).get("institucion") or (r.get("form_data") or {}).get("universidad") or "",
+        "universidad": r.get("universidad") or (r.get("form_data") or {}).get("universidad") or (r.get("form_data") or {}).get("institucion") or "",
+        "carrera": r.get("carrera") or (r.get("form_data") or {}).get("carrera") or "",
+        "fecha_emision": r.get("fecha_emision") or (r.get("form_data") or {}).get("fecha_emision") or "",
         "estado": r.get("estado") or "",
         "municipio": r.get("municipio") or "",
         "sedeTaquilla": r.get("sede_taquilla") or r.get("sedeTaquilla") or "",
@@ -2650,9 +2654,12 @@ def register_blockchain_document():
     account_email = data.get("accountEmail") or data.get("account_email") or ""
     document_type = data.get("documentType") or data.get("document_type") or "Título Universitario USM"
     solicitud_code = data.get("solicitudCode") or data.get("solicitud_code") or f"GTU-2026-USM-{secrets.token_hex(2).upper()}"
-    tomo = data.get("tomo", "XVIII")
-    folio = data.get("folio", "142")
-    libro = data.get("libro", "Grados 2026")
+    tomo = data.get("tomo") or ""
+    folio = data.get("folio") or ""
+    libro = data.get("libro") or ""
+    institucion = data.get("institucion") or data.get("universidad") or ""
+    carrera_ocr = data.get("carrera") or ""
+    fecha_emision_ocr = data.get("fecha_emision") or data.get("fecha") or ""
     document_url = data.get("documentUrl") or data.get("document_url") or data.get("fileUrl") or ""
     estado = data.get("estado") or ""
     municipio = data.get("municipio") or ""
@@ -2688,6 +2695,13 @@ def register_blockchain_document():
         merged_form_data["_opt_file_hash"] = eff_opt_hash
     if eff_pub_hash:
         merged_form_data["_pub_hash"] = eff_pub_hash
+    if institucion:
+        merged_form_data["institucion"] = institucion
+        merged_form_data["universidad"] = institucion
+    if carrera_ocr:
+        merged_form_data["carrera"] = carrera_ocr
+    if fecha_emision_ocr:
+        merged_form_data["fecha_emision"] = fecha_emision_ocr
 
     prev_status = prev_rec.get("status")
     target_status = data.get("status") or ("SAREN_PUB_LIQUIDADA" if saren_verified else "PENDIENTE_COTEJO_MPPEU")
@@ -2713,9 +2727,9 @@ def register_blockchain_document():
         "mppeu_verified": bool(prev_rec.get("mppeu_verified", False)),
         "mppre_verified": bool(prev_rec.get("mppre_verified", False)),
         "apostille_number": prev_rec.get("apostille_number"),
-        "tomo": tomo if tomo != "XVIII" else (prev_rec.get("tomo") or tomo),
-        "folio": folio if folio != "142" else (prev_rec.get("folio") or folio),
-        "libro": libro if libro != "Grados 2026" else (prev_rec.get("libro") or libro),
+        "tomo": tomo or prev_rec.get("tomo") or "",
+        "folio": folio or prev_rec.get("folio") or "",
+        "libro": libro or prev_rec.get("libro") or "",
         "estado": estado or prev_rec.get("estado") or "",
         "municipio": municipio or prev_rec.get("municipio") or "",
         "sede_taquilla": sede_taquilla or prev_rec.get("sede_taquilla") or "",
