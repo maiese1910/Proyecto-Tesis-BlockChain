@@ -74,8 +74,8 @@ class GeminiVisionExtractor:
     @staticmethod
     def get_candidate_models():
         load_dotenv(override=False)
-        preferred = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-        defaults = [preferred, "gemini-2.5-flash", "gemini-2.0-flash"]
+        preferred = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+        defaults = [preferred, "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite"]
         seen = set()
         candidates = []
         for m in defaults:
@@ -114,7 +114,7 @@ class GeminiVisionExtractor:
         endpoints = [
             f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}",
         ]
-        if api_key.startswith("AQ."):
+        if os.getenv("USE_VERTEX_AI", "false").lower() == "true" and api_key.startswith("AQ."):
             endpoints.append(
                 f"https://aiplatform.googleapis.com/v1/publishers/google/models/{model_name}:generateContent?key={api_key}"
             )
@@ -313,7 +313,7 @@ Pregunta del usuario: {user_message}"""
 
         candidates = cls.get_candidate_models()
         for model_name in candidates:
-            reply = cls._call_gemini_rest(api_key, model_name, rest_payload)
+            reply, _err = cls._call_gemini_rest(api_key, model_name, rest_payload)
             if reply:
                 return True, reply
 

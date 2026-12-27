@@ -1765,18 +1765,13 @@ Devuelve ÚNICAMENTE un objeto JSON puro con:
   "fecha_emision": string | null
 }`;
 
-    const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+    const models = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite"];
     let lastErr = null;
 
     for (const model of models) {
       const endpoints = [
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
       ];
-      if (apiKey.startsWith("AQ.")) {
-        endpoints.push(
-          `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
-        );
-      }
       for (const url of endpoints) {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 8000);
