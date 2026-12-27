@@ -185,7 +185,7 @@ class GeminiVisionExtractor:
                 import fitz
                 doc = fitz.open(stream=image_bytes, filetype="pdf")
                 if len(doc) > 0:
-                    pix = doc[0].get_pixmap(dpi=220)
+                    pix = doc[0].get_pixmap(dpi=140)
                     pil_image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
                 doc.close()
             except Exception as pdf_raster_err:
@@ -201,8 +201,11 @@ class GeminiVisionExtractor:
                 return False, {}, f"No se pudo decodificar el archivo de imagen: {str(img_err)}"
 
         try:
+            pil_rgb = pil_image.convert("RGB")
+            if max(pil_rgb.size) > 1600:
+                pil_rgb.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
             buf = BytesIO()
-            pil_image.convert("RGB").save(buf, format="JPEG", quality=88)
+            pil_rgb.save(buf, format="JPEG", quality=85)
             jpeg_bytes = buf.getvalue()
         except Exception:
             jpeg_bytes = image_bytes
