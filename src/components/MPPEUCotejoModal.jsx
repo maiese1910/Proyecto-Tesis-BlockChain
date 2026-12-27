@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { isMetaMaskInstalled } from '../services/web3Service';
-import { resolveDocumentUrl, resolveFallbackDocumentUrl } from '../services/documentStorage';
+import { resolveDocumentUrl, resolveFallbackDocumentUrl, dataURLtoBlob } from '../services/documentStorage';
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import {
@@ -40,15 +40,23 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
 
   useEffect(() => {
     let isMounted = true;
+    let objectUrlToRevoke = null;
     if (!record) return;
 
     setImageLoading(true);
     resolveDocumentUrl(record)
       .then(url => {
-        if (isMounted) {
-          setDocImage(url);
-          setImageLoading(false);
+        if (!isMounted) return;
+        let finalUrl = url;
+        if (url && typeof url === 'string' && url.startsWith('data:application/pdf')) {
+          const pdfBlob = dataURLtoBlob(url);
+          if (pdfBlob && typeof URL !== 'undefined' && URL.createObjectURL) {
+            objectUrlToRevoke = URL.createObjectURL(pdfBlob);
+            finalUrl = objectUrlToRevoke;
+          }
         }
+        setDocImage(finalUrl);
+        setImageLoading(false);
       })
       .catch(() => {
         if (isMounted) setImageLoading(false);
@@ -56,6 +64,9 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
 
     return () => {
       isMounted = false;
+      if (objectUrlToRevoke && typeof URL !== 'undefined' && URL.revokeObjectURL) {
+        try { URL.revokeObjectURL(objectUrlToRevoke); } catch (_) {}
+      }
     };
   }, [record]);
 
@@ -319,7 +330,7 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
                   <span style={{ fontSize: '0.82rem' }}>Recuperando pergamino digital de Storage...</span>
                 </div>
               ) : docImage ? (
-                (docImage.toLowerCase().includes('.pdf') || docImage.startsWith('data:application/pdf')) ? (
+                (docImage.toLowerCase().includes('.pdf') || docImage.startsWith('data:application/pdf') || docImage.startsWith('blob:')) ? (
                   <iframe
                     src={docImage}
                     title={`Pergamino Digital - ${record.ownerName}`}
