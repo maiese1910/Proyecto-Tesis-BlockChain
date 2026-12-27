@@ -29,7 +29,7 @@ export const safeString = (v) => {
   return String(v).trim();
 };
 
-const FieldRow = ({ fieldKey, icon: Icon, label, value, confidence, onChange }) => {
+const FieldRow = ({ fieldKey, icon: _Icon, label, value, confidence, onChange }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [editVal, setEditVal] = useState(value || "");
   const [copied, setCopied] = useState(false);
@@ -483,7 +483,7 @@ const cropCentralBodyCanvas = (imageSrc, includeMarginsForCedula = false) => {
     const lowerText = text.toLowerCase();
     for (const u of CATALOGO_UNIVERSIDADES) {
       for (const kw of u.keywords) {
-        const kwRegex = new RegExp(`\\b${kw.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')}\\b`, 'i');
+        const kwRegex = new RegExp(`\\b${kw.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}\\b`, 'i');
         if (kwRegex.test(lowerText)) {
           institucion = u.nombre;
           break;
@@ -730,7 +730,7 @@ const mVenUY = text.match(new RegExp(`\\b([UuYy])\\s*[-—–.:/~]\\s*(${grouped
 const mPanama = text.match(/\b(\d{1,2}-\d{2,4}-\d{3,5})\b/);
 const mLbl = text.match(new RegExp(`(?:c[eéc]dula(?:\\s+de\\s+[i1l|]dent[i1l|]dad)?|documento\\s+de\\s+[i1l|]dent[i1l|]dad|\\bc\\.?\\s*[i1l|!]\\.?(?=\\s|[:#\\-.,nN°º\\d])|\\bced\\.?)\\s*(?:personal\\s*|de\\s+[i1l|]dent[i1l|]dad\\s*|venezolan[oa]\\s*|n[°ºo0*ª.]*\\s*|nro\\.?\\s*|n[uú]m(?:ero)?\\.?\\s*|[:#\\-—–.,]\\s*)*([VvEePpUuYy]?\\s*[-—–.:/~]?\\s*${groupedThousands}|[VvEePp]?\\s*[-—–.]?\\s*${numGrp}{6,9}|[A-Za-z]{1,3}[-\\s]?\\d{5,9}|\\d{1,2}-\\d{2,4}-\\d{3,5})`, "i"));
 const mNroMarginal = text.match(/\b(?:n[°ºo*ª]+|nro\.?)\s*[:#\-—–.]?\s*([1-9]\d?(?:\s*[.,·]\s*\d{3}){2}|[1-9]\d{6,7})\b/i);
-const mPass = text.match(/\bpasaporte\s*(?:n[°ºo.]*|nro\.?)?\s*[:#-]?\s*([A-Z0-9\-]{6,14})\b/i);
+const mPass = text.match(/\bpasaporte\s*(?:n[°ºo.]*|nro\.?)?\s*[:#-]?\s*([A-Z0-9-]{6,14})\b/i);
 const mMarginalDots = text.match(/\b([1-9]\d?\s*\.\s*\d{3}\s*\.\s*\d{3})\b/);
 
 if (mCompact) {
@@ -1554,43 +1554,6 @@ const ValidationFloatingModal = ({
     document.body
   );
 };
-const extractTextFromPdfBase64 = (b64) => {
-  if (!b64 || typeof b64 !== "string") return "";
-  try {
-    const raw = atob(b64);
-    const pieces = [];
-    const tjRegex = /\(([^)]+)\)\s*(?:Tj|'|")/g;
-    let m;
-    while ((m = tjRegex.exec(raw)) !== null) {
-      if (m[1] && m[1].trim().length > 1) {
-        pieces.push(m[1]);
-      }
-    }
-    const tjArrayRegex = /\[([^\]]+)\]\s*TJ/g;
-    while ((m = tjArrayRegex.exec(raw)) !== null) {
-      const inner = m[1];
-      const parenMatches = inner.match(/\(([^)]+)\)/g);
-      if (parenMatches) {
-        pieces.push(parenMatches.map(p => p.slice(1, -1)).join(' '));
-      }
-    }
-    if (pieces.length === 0) {
-      const words = raw.match(/[A-ZÁÉÍÓÚÑa-záéíóúñ]{3,}(?:\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]{3,})*/g);
-      if (words) {
-        for (const w of words) {
-          if (!/obj|endobj|stream|endstream|xref|trailer|startxref/i.test(w)) {
-            pieces.push(w);
-          }
-        }
-      }
-    }
-    return pieces.join(" ").replace(/\\r|\\n/g, " ").replace(/\s+/g, " ").trim();
-  } catch (err) {
-    console.warn("Fallo extractTextFromPdfBase64:", err);
-    return "";
-  }
-};
-
 const OCRExtractor = ({ user, onDataExtracted, onNavigate }) => {
   const [dragOver, setDragOver] = useState(false);
   const [imagePreview, setImagePreview] = useState(null);
@@ -1787,18 +1750,25 @@ Devuelve ÚNICAMENTE un objeto JSON puro con:
   "fecha_emision": string | null
 }`;
 
-    const models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.5-flash-lite"];
+    const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
     let lastErr = null;
 
     for (const model of models) {
       const endpoints = [
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
       ];
+      if (apiKey.startsWith("AQ.")) {
+        endpoints.push(
+          `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
+        );
+      }
       for (const url of endpoints) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 8000);
         try {
           const res = await fetch(url, {
             method: "POST",
+            signal: controller.signal,
             headers: {
               "Content-Type": "application/json",
               "x-goog-api-key": apiKey
@@ -1844,7 +1814,9 @@ Devuelve ÚNICAMENTE un objeto JSON puro con:
             data: parsed
           };
         } catch (err) {
-          lastErr = err;
+          lastErr = err?.name === "AbortError" ? new Error(`Timeout de Gemini (${model})`) : err;
+        } finally {
+          clearTimeout(timeoutId);
         }
       }
     }
@@ -2043,7 +2015,7 @@ const getOptimizedImageBase64 = (imageSrc) => {
   });
 };
 
-const runBrowserTesseract = async (imageSource, passLabel = "OCR", psmMode = null) => {
+const runBrowserTesseract = async (imageSource, passLabel = "OCR", psmMode = null, timeoutMs = 25000) => {
   const { createWorker } = await import('tesseract.js');
   const worker = await createWorker('spa', 1, {
     logger: (m) => {
@@ -2057,14 +2029,20 @@ const runBrowserTesseract = async (imageSource, passLabel = "OCR", psmMode = nul
       }
     }
   });
+  let timeoutId = null;
   try {
     if (psmMode) {
       await worker.setParameters({ tessedit_pageseg_mode: String(psmMode) });
     }
-    const ret = await worker.recognize(imageSource);
+    const recognizePromise = worker.recognize(imageSource);
+    const timeoutPromise = new Promise((_, reject) => {
+      timeoutId = setTimeout(() => reject(new Error(`Timeout OCR en ${passLabel}`)), timeoutMs);
+    });
+    const ret = await Promise.race([recognizePromise, timeoutPromise]);
     return (ret?.data?.text || "").trim();
   } finally {
-    await worker.terminate();
+    if (timeoutId) clearTimeout(timeoutId);
+    try { await worker.terminate(); } catch (_) {}
   }
 };
 
@@ -2227,7 +2205,7 @@ const handleProcess = async () => {
             }
           }
 
-          if (prelimHits < 3 || !prelimFields.nombre_completo?.value) {
+          if (prelimHits < 2 && !prelimFields.nombre_completo?.value) {
             const rawPassText = await runBrowserTesseract(ocrSourceImg, "Pase Adicional (Resolución Nativa)");
             if (rawPassText) {
               recognizedText = `${recognizedText}\n${rawPassText}`.trim();

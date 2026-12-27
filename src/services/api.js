@@ -15,7 +15,7 @@ const WS_URL = (() => {
  * Wrapper de fetch con manejo de errores y headers automáticos.
  */
 async function apiFetch(path, options = {}) {
-  const { method = 'GET', body, token, ...rest } = options;
+  const { method = 'GET', body, token, timeoutMs = 0, ...rest } = options;
 
   const headers = { 'Content-Type': 'application/json', ...rest.headers };
   let resolvedToken = token;
@@ -40,7 +40,16 @@ async function apiFetch(path, options = {}) {
   }
 
   const doRequest = async (targetPath) => {
-    return await fetch(`${API_URL}${targetPath}`, config);
+    if (!timeoutMs || timeoutMs <= 0) {
+      return await fetch(`${API_URL}${targetPath}`, config);
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(`${API_URL}${targetPath}`, { ...config, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
   };
 
   let response;
@@ -327,16 +336,16 @@ export const ocrAPI = {
    * con soporte dual de ruta (/api/ocr/extract y /ocr/extract).
    */
   extractDocument: (imageBase64, rawText = null, userCedula = null) =>
-    apiFetch('/api/ocr/extract', { method: 'POST', body: { image_base64: imageBase64, raw_text: rawText, user_cedula: userCedula } })
-      .catch(() => apiFetch('/ocr/extract', { method: 'POST', body: { image_base64: imageBase64, raw_text: rawText, user_cedula: userCedula } })),
+    apiFetch('/api/ocr/extract', { method: 'POST', timeoutMs: 18000, body: { image_base64: imageBase64, raw_text: rawText, user_cedula: userCedula } })
+      .catch(() => apiFetch('/ocr/extract', { method: 'POST', timeoutMs: 12000, body: { image_base64: imageBase64, raw_text: rawText, user_cedula: userCedula } })),
 
   /**
    * Envía la imagen al modelo multimodal Google Gemini vía API oficial Flask
    * con soporte dual de ruta (/api/ocr/gemini y /ocr/gemini).
    */
   extractGemini: (imageBase64) =>
-    apiFetch('/api/ocr/gemini', { method: 'POST', body: { image_base64: imageBase64 } })
-      .catch(() => apiFetch('/ocr/gemini', { method: 'POST', body: { image_base64: imageBase64 } })),
+    apiFetch('/api/ocr/gemini', { method: 'POST', timeoutMs: 12000, body: { image_base64: imageBase64 } })
+      .catch(() => apiFetch('/ocr/gemini', { method: 'POST', timeoutMs: 10000, body: { image_base64: imageBase64 } })),
 };
 
 // ─── Datos Dinámicos ────────────────────────────────────────────────────────
