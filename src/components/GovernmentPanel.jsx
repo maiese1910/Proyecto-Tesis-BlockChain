@@ -741,17 +741,17 @@ const GovernmentPanel = ({ adminData }) => {
 
       const walletLabel = currentAccount ? ` [Revocado Web3: ${currentAccount.slice(0, 6)}...]` : '';
 
-      const newStatus = `Revocado On-Chain: ${finalReason}${walletLabel}`;
+      const newStatus = `Rechazado / Revocado: ${finalReason}${walletLabel}`;
 
-      const updated = { ...rejectingRecord, status: newStatus, rejectionReason: finalReason, verifiedBy: currentAuditorName };
+      const updated = { ...rejectingRecord, status: newStatus, rejectionReason: finalReason, verifiedBy: currentAuditorName, rejected: true };
 
+      // Remover inmediatamente de la cola activa para evitar re-sellos accidentales
       setRecords(prev => prev.map(r => 
-
         r.hash === rejectingRecord.hash ? updated : r
-
       ));
 
       updateLocalRecord(updated);
+      notifyPanel('info', 'Expediente rechazado y bloqueado. Ya no permite sellos ni aprobaciones.');
 
       setRejectingRecord(null);
 
@@ -1067,7 +1067,12 @@ ${web3Account ? `Billetera Web3 Auditor: ${web3Account}` : 'Firma Custodial de R
 
     const isVerified = (r.status || '').includes('Verificado') || (r.status || '').includes('CERTIFICADO_MPPEU') || (r.status || '').includes('APOSTILLADO_MPPRE') || Boolean(r.mppeuVerified);
 
-    const isRejected = (r.status || '').includes('Rechazado');
+    const isRecordRejected = (rec) => {
+      const st = String(rec?.status || '').toLowerCase();
+      return Boolean(rec?.rejected || st.includes('rechazado') || st.includes('revocado'));
+    };
+
+    const isRejected = isRecordRejected(r);
 
 
 
@@ -1079,7 +1084,8 @@ ${web3Account ? `Billetera Web3 Auditor: ${web3Account}` : 'Firma Custodial de R
 
       if (filterStatus === 'REJECTED') return matchesSearch && isRejected;
 
-      return matchesSearch;
+      // En la vista general ("ALL"), ocultar expedientes rechazados/revocados para mantener la cola limpia
+      return matchesSearch && !isRejected;
 
     }
 
@@ -1089,22 +1095,22 @@ ${web3Account ? `Billetera Web3 Auditor: ${web3Account}` : 'Firma Custodial de R
 
       const hasMppeuSeal = Boolean(r.mppeuVerified || (r.status || '').includes('CERTIFICADO_MPPEU') || (r.status || '').includes('APOSTILLADO_MPPRE'));
 
-      if (filterStatus === 'PENDING') return matchesSearch && hasMppeuSeal && !r.mppreVerified && !(r.status || '').includes('APOSTILLADO_MPPRE');
+      if (filterStatus === 'PENDING') return matchesSearch && hasMppeuSeal && !isRejected && !r.mppreVerified && !(r.status || '').includes('APOSTILLADO_MPPRE');
 
-      if (filterStatus === 'VERIFIED') return matchesSearch && (r.mppreVerified || (r.status || '').includes('APOSTILLADO_MPPRE'));
+      if (filterStatus === 'VERIFIED') return matchesSearch && !isRejected && (r.mppreVerified || (r.status || '').includes('APOSTILLADO_MPPRE'));
 
       if (filterStatus === 'REJECTED') return matchesSearch && isRejected;
 
-      return matchesSearch && hasMppeuSeal;
+      return matchesSearch && hasMppeuSeal && !isRejected;
 
     }
 
     if (ministerialMode === 'SAREN') {
       const isSarenDone = Boolean(r.sarenVerified || r.pubCode || (r.status || '').includes('SAREN') || (r.status || '').includes('PROTOCOLIZADO'));
       if (filterStatus === 'PENDING') return matchesSearch && !isSarenDone && !isRejected;
-      if (filterStatus === 'VERIFIED') return matchesSearch && isSarenDone;
+      if (filterStatus === 'VERIFIED') return matchesSearch && !isRejected && isSarenDone;
       if (filterStatus === 'REJECTED') return matchesSearch && isRejected;
-      return matchesSearch;
+      return matchesSearch && !isRejected;
     }
 
 
@@ -1115,7 +1121,7 @@ ${web3Account ? `Billetera Web3 Auditor: ${web3Account}` : 'Firma Custodial de R
 
     if (filterStatus === 'REJECTED') return matchesSearch && isRejected;
 
-    return matchesSearch;
+    return matchesSearch && !isRejected;
 
   });
 
@@ -1127,7 +1133,10 @@ ${web3Account ? `Billetera Web3 Auditor: ${web3Account}` : 'Firma Custodial de R
 
   const verifiedCount = records.filter(r => (r.status || '').includes('Verificado') || (r.status || '').includes('CERTIFICADO_MPPEU') || (r.status || '').includes('APOSTILLADO_MPPRE') || r.mppeuVerified).length;
 
-  const rejectedCount = records.filter(r => (r.status || '').includes('Rechazado')).length;
+  const rejectedCount = records.filter(r => {
+    const st = String(r.status || '').toLowerCase();
+    return Boolean(r.rejected || st.includes('rechazado') || st.includes('revocado'));
+  }).length;
 
   const pendingCount = totalCount - verifiedCount - rejectedCount;
 
@@ -5379,7 +5388,7 @@ ${web3Account ? `Billetera Web3 Auditor: ${web3Account}` : 'Firma Custodial de R
 
               }}>
 
-                {!(activePUBRecord.mppreVerified || (activePUBRecord.status || '').includes('APOSTILLADO_MPPRE')) && (
+                {!(activePUBRecord.mppreVerified || (activePUBRecord.status || '').includes('APOSTILLADO_MPPRE') || activePUBRecord.rejected || String(activePUBRecord.status || '').toLowerCase().includes('rechazado') || String(activePUBRecord.status || '').toLowerCase().includes('revocado')) && (
                   <button
                     onClick={() => {
                       const rec = activePUBRecord;

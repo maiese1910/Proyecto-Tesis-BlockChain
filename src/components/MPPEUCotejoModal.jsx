@@ -62,7 +62,12 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
   if (!record) return null;
   if (typeof document === "undefined") return null;
 
-  const allChecksPassed = Object.values(checks).every(Boolean);
+  const isRecordRejected = Boolean(
+    record.rejected ||
+    String(record.status || '').toLowerCase().includes('rechazado') ||
+    String(record.status || '').toLowerCase().includes('revocado')
+  );
+  const allChecksPassed = !isRecordRejected && Object.values(checks).every(Boolean);
 
   const toggleCheck = (key) => {
     setChecks(prev => ({ ...prev, [key]: !prev[key] }));
