@@ -33,28 +33,30 @@ const buildDynamicChecklist = (record, user, forensicMetrics) => {
     }
   } catch (_) {}
 
-  const pubCodeVal = record?.pubCode || record?.stablePubCode || storedAudit?.pubCode || (String(record?.solicitudCode || '').startsWith('PUB-') ? record?.solicitudCode : '');
-  const paymentRef = record?.paymentReference || record?.formData?.referencia_bancaria || storedAudit?.paymentReference || '';
+  const hasRealIdentity = Boolean(hasRecord && record.ownerName && record.cedula);
+  const hasRealTomoFolio = Boolean(hasRecord && (record.tomo || record.folio || record.libro));
+  const hasRealOpticalMeasure = Boolean(hasUploadedAudit || record?.forensicAudit);
+  const pubCodeVal = record?.pubCode || record?.stablePubCode || (String(record?.solicitudCode || '').startsWith('PUB-') ? record?.solicitudCode : '');
+  const paymentRef = record?.paymentReference || record?.formData?.referencia_bancaria || '';
   const hasPubCode = Boolean(
     pubCodeVal ||
     paymentRef ||
     record?.sarenVerified ||
-    storedAudit?.pubLiquidated ||
     String(record?.paymentStatus || '').includes('LIQUIDADA') ||
     isMppeu
   );
-  const hasTaquilla = Boolean(record?.sede_taquilla || record?.sedeTaquilla || record?.estado || storedAudit?.sede_taquilla);
+  const hasTaquilla = Boolean(record?.sede_taquilla || record?.sedeTaquilla || record?.estado);
 
   return [
     {
       id: 1,
       label: 'Concordancia de Identidad Legal (Cédula Inmutable y Titular)',
-      status: hasRecord ? 'success' : hasUploadedAudit ? (hasBlankOrInvalidDoc ? 'error' : 'success') : 'pending',
-      detailText: hasRecord
-        ? `Verificado: ${record.ownerName || user?.nombre || 'Graduando'} · Cédula ${record.cedula || user?.cedula || 'V-28.315.101'}`
+      status: hasRealIdentity ? 'success' : hasUploadedAudit ? (hasBlankOrInvalidDoc ? 'error' : 'pending') : 'pending',
+      detailText: hasRealIdentity
+        ? `Verificado: ${record.ownerName} · Cédula ${record.cedula}`
         : hasUploadedAudit
-        ? `Pre-chequeo vinculado al solicitante: ${user?.nombre || 'Graduando USM'} (${user?.cedula || 'Verificado'}) — confirma extracción de texto en Escáner OCR`
-        : 'Requiere escaneo OCR o selección de expediente activo',
+        ? `Archivo subido — completa el escaneo en 1. Digitalizar Título (IA) para verificar titular y cédula`
+        : 'Requiere escaneo OCR o selección de expediente con datos extraídos',
       missingText: hasBlankOrInvalidDoc
         ? 'Imagen sin contenido textual legible para validar titularidad ni cédula'
         : 'Discrepancia entre Cédula del documento y perfil del solicitante'
@@ -62,27 +64,27 @@ const buildDynamicChecklist = (record, user, forensicMetrics) => {
     {
       id: 2,
       label: 'Firmas del Rector y Secretario General USM (Folio / Tomo / Libro)',
-      status: hasRecord
-        ? 'success'
-        : hasUploadedAudit
+      status: hasUploadedAudit
         ? ((forensicMetrics.hasSignatures || forensicMetrics.hasStamp) && !hasBlankOrInvalidDoc ? 'success' : 'error')
+        : hasRealTomoFolio
+        ? 'success'
         : 'pending',
-      detailText: hasRecord
-        ? `Trazos rectorales verificados · Libro ${record.libro || 'Grados 2026'}, Tomo ${record.tomo || 'XVIII'}, Folio ${record.folio || '142'}`
-        : hasUploadedAudit
+      detailText: hasUploadedAudit
         ? `Inspección óptica: ${forensicMetrics.signatureDensity} · ${forensicMetrics.stampDetected}`
-        : 'Pendiente de inspección de firmas y sellos húmedos universitarios',
+        : hasRealTomoFolio
+        ? `Registrado · Libro ${record.libro || 'N/A'}, Tomo ${record.tomo || 'N/A'}, Folio ${record.folio || 'N/A'}`
+        : 'Pendiente: sube el archivo para inspeccionar firmas y sellos o completa el cotejo en taquilla GTU',
       missingText: 'No se detectaron trazos de tinta ni sellos húmedos suficientes en el archivo subido'
     },
     {
       id: 3,
       label: 'Calidad Óptica y Nitidez de Digitalización (≥ 200–300 DPI sin reflejos)',
-      status: (hasRecord || hasUploadedAudit)
+      status: hasRealOpticalMeasure
         ? (opticalQualityOk ? 'success' : 'error')
         : 'pending',
-      detailText: (hasRecord || hasUploadedAudit)
+      detailText: hasRealOpticalMeasure
         ? `Resolución medida: ~${dpi} DPI${forensicMetrics?.dimensions ? ` (${forensicMetrics.dimensions})` : ''} · Contraste real: ${contrast}%${glareDetected ? ' · Reflejo detectado' : ' · Sin reflejo de flash'}`
-        : 'Sube tu pergamino o selecciona un trámite escaneado para medir DPI y contraste real',
+        : 'Pendiente: sube el PDF o imagen en este panel para medir DPI y contraste real',
       missingText: glareDetected
         ? `Exceso de reflejo especular detectado (Contraste ${contrast}%, ~${dpi} DPI). Fotografía con luz indirecta`
         : `Calidad óptica insuficiente (~${dpi} DPI, Contraste ${contrast}%). Usa al menos 1600×1200 px con buena iluminación`
@@ -93,30 +95,30 @@ const buildDynamicChecklist = (record, user, forensicMetrics) => {
       status: hasPubCode ? 'success' : 'pending',
       detailText: hasPubCode
         ? `Liquidada y Conciliada: ${pubCodeVal || record?.solicitudCode || 'PUB-SAREN'}${paymentRef ? ` · Ref. SENIAT #${paymentRef}` : ''}${record?.bancoReceptor || record?.formData?.banco_destino ? ` (${record?.bancoReceptor || record?.formData?.banco_destino})` : ''}`
-        : 'Pendiente por liquidación y conciliación bancaria en el módulo Planilla PUB (SAREN)',
+        : 'Pendiente por liquidación y conciliación bancaria en el módulo 2. Planilla PUB (SAREN)',
       missingText: 'Planilla PUB pendiente de pago o conciliación interbancaria'
     },
     {
       id: 5,
       label: 'Timbres Fiscales Regionales y Asignación de Taquilla Territorial',
-      status: (hasTaquilla || hasPubCode) ? 'success' : 'pending',
+      status: hasTaquilla ? 'success' : 'pending',
       detailText: hasTaquilla
-        ? `Sede asignada: ${record?.sede_taquilla || record?.sedeTaquilla || storedAudit?.sede_taquilla || 'Taquilla Ministerial'} (${record?.estado || 'Distrito Capital'})`
-        : hasPubCode
-        ? 'Jurisdicción y arancel registral conciliados ante SAREN'
+        ? `Sede asignada: ${record?.sede_taquilla || record?.sedeTaquilla || 'Taquilla Ministerial'} (${record?.estado || ''})`
         : 'Pendiente de selección de estado y sede de consignación en Escáner OCR o PUB',
       missingText: 'Falta timbre fiscal regional o asignación de sede'
     },
     {
       id: 6,
       label: 'Huella Criptográfica SHA-256 y Sello Ministerial GTU (MPPEU)',
-      status: hasRecord ? 'success' : 'pending',
-      detailText: hasRecord
-        ? `Hash SHA-256: ${record.hash.slice(0, 14)}... · Estado GTU: ${isMppeu ? 'CERTIFICADO EN BLOCKCHAIN' : 'EN COTEJO MINISTERIAL'}`
+      status: isMppeu ? 'success' : 'pending',
+      detailText: isMppeu
+        ? `CERTIFICADO EN BLOCKCHAIN · Hash SHA-256: ${record.hash.slice(0, 14)}...`
+        : hasRecord
+        ? `Hash SHA-256 generado (${record.hash.slice(0, 14)}...) · Pendiente de certificación GTU por un auditor en /admin`
         : hasUploadedAudit
-        ? `SHA-256 binario del archivo calculado (${forensicMetrics.quickHash.slice(0, 16)}...) — pendiente emitir Solicitud GTU en Motor OCR`
-        : 'Se acredita al emitir la Solicitud GTU en el Motor OCR o PUB',
-      missingText: 'Sin huella criptográfica registrada aún en el expediente institucional'
+        ? `SHA-256 binario calculado (${forensicMetrics.quickHash.slice(0, 16)}...) · Pendiente emitir Solicitud GTU en Motor OCR`
+        : 'Se acredita únicamente cuando un auditor GTU certifica el expediente en /admin',
+      missingText: 'Sin sello ministerial GTU emitido aún'
     }
   ];
 };
@@ -816,10 +818,8 @@ const PreValidation = ({ user, onNavigate, onVerifyHash }) => {
               const isError = item.status === 'error';
 
               return (
-                <motion.div
+                <div
                   key={item.id}
-                  whileHover={{ x: 4 }}
-                  onClick={() => toggleItemManual(item.id)}
                   style={{
                     display: 'flex',
                     alignItems: 'flex-start',
@@ -830,10 +830,10 @@ const PreValidation = ({ user, onNavigate, onVerifyHash }) => {
                     borderColor: isSuccess ? 'rgba(16, 185, 129, 0.3)' : isError ? 'rgba(93, 42, 26, 0.25)' : 'var(--border)',
                     borderRadius: 'var(--radius-inputs)',
                     boxShadow: '0 1px 3px rgba(0,0,0,0.02)',
-                    cursor: 'pointer',
+                    cursor: 'default',
                     transition: 'all 0.2s ease'
                   }}
-                  title="Haz clic para alternar estado de verificación"
+                  title="Verificación automática basada únicamente en evidencia real del expediente"
                 >
                   <div style={{ marginTop: '2px', flexShrink: 0 }}>
                     {item.status === 'pending' && <Clock size={18} color="var(--color-slate-gray)" />}
@@ -858,47 +858,38 @@ const PreValidation = ({ user, onNavigate, onVerifyHash }) => {
                       {isError ? `Atención: ${item.missingText}` : item.detailText}
                     </p>
                   </div>
-                </motion.div>
+                </div>
               );
             })}
           </div>
 
-          <div style={{ marginTop: '1.25rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <div style={{ marginTop: '1.25rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '0.75rem', color: 'var(--color-slate-gray)' }}>
+              Este checklist es automático y de solo lectura: cada requisito se marca únicamente al completar su verificación real.
+            </span>
             {hasValidated && (
               <button
                 type="button"
                 className="btn-ghost"
                 style={{
-                  flex: 1,
-                  padding: '0.7rem 1rem',
+                  padding: '0.6rem 0.95rem',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: '0.45rem',
-                  fontSize: '0.82rem'
+                  fontSize: '0.8rem'
                 }}
                 onClick={() => {
                   setHasValidated(false);
                   setFileName(null);
                   setFilePreview(null);
                   setForensicMetrics(null);
-                  setChecklist(prev => prev.map(item => ({ ...item, status: 'pending' })));
+                  setChecklist(buildDynamicChecklist(activeRecord, user, null));
                 }}
               >
-                <RotateCcw size={15} /> Reiniciar Checklist
+                <RotateCcw size={14} /> Limpiar análisis óptico
               </button>
             )}
-            <button
-              type="button"
-              className="send-btn"
-              style={{ flex: 1, padding: '0.7rem 1rem', fontSize: '0.82rem' }}
-              onClick={() => {
-                setChecklist(prev => prev.map(it => ({ ...it, status: 'success' })));
-                setHasValidated(true);
-              }}
-            >
-              ✓ Validar Todos los Requisitos
-            </button>
           </div>
         </motion.div>
       </div>
