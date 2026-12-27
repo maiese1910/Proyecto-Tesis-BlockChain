@@ -29,7 +29,7 @@ export const safeString = (v) => {
   return String(v).trim();
 };
 
-const FieldRow = ({ fieldKey, icon: _Icon, label, value, confidence, onChange }) => {
+const FieldRow = ({ fieldKey, icon: Icon, label, value, confidence, onChange }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [editVal, setEditVal] = useState(value || "");
   const [copied, setCopied] = useState(false);
@@ -254,9 +254,12 @@ const preprocessImageCanvas = (imageSrc) => {
       try {
         const canvas = document.createElement("canvas");
         const ctx = canvas.getContext("2d");
-        const scale = Math.max(1.2, Math.min(2.5, 2300 / Math.max(1, img.naturalWidth || img.width)));
-        const w = Math.round((img.naturalWidth || img.width) * scale);
-        const h = Math.round((img.naturalHeight || img.height) * scale);
+        const origW = Math.max(1, img.naturalWidth || img.width);
+        const origH = Math.max(1, img.naturalHeight || img.height);
+        const maxTargetW = 1800;
+        const scale = origW > maxTargetW ? (maxTargetW / origW) : Math.max(1.0, Math.min(1.8, maxTargetW / origW));
+        const w = Math.round(origW * scale);
+        const h = Math.round(origH * scale);
         canvas.width = w;
         canvas.height = h;
 
@@ -2015,7 +2018,7 @@ const getOptimizedImageBase64 = (imageSrc) => {
   });
 };
 
-const runBrowserTesseract = async (imageSource, passLabel = "OCR", psmMode = null, timeoutMs = 25000) => {
+const runBrowserTesseract = async (imageSource, passLabel = "OCR", psmMode = null, timeoutMs = 15000) => {
   const { createWorker } = await import('tesseract.js');
   const worker = await createWorker('spa', 1, {
     logger: (m) => {
