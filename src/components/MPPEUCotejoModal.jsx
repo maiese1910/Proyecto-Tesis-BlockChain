@@ -32,7 +32,7 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
   });
 
   const [notes, setNotes] = useState('');
-  const [signingMode, setSigningMode] = useState(isMetaMaskInstalled() ? 'metamask' : 'custodial');
+  const [signingMode, setSigningMode] = useState('custodial');
   const [docImage, setDocImage] = useState(null);
   const [isPdfDoc, setIsPdfDoc] = useState(false);
   const [imageLoading, setImageLoading] = useState(true);

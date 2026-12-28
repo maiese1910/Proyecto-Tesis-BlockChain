@@ -37,7 +37,7 @@ const MPPRECotejoModal = ({ record, onClose, onConfirmApostille, onReject, loadi
     record?.countryDestiny || record?.country_destiny || 'España'
   );
   const [notes, setNotes] = useState('Apostilla electrónica emitida y certificada bajo el Convenio de La Haya del 5 de octubre de 1961.');
-  const [signingMode, setSigningMode] = useState(isMetaMaskInstalled() ? 'metamask' : 'custodial');
+  const [signingMode, setSigningMode] = useState('custodial');
   const [docImage, setDocImage] = useState(null);
   const [imageLoading, setImageLoading] = useState(true);
   const [zoom, setZoom] = useState(1);
