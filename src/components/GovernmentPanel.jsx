@@ -283,11 +283,11 @@ const GovernmentPanel = ({ adminData }) => {
       // Combinar registros asegurando unicidad por hash y priorizando el estatus más avanzado
       const statusWeight = (st) => {
         const s = String(st || '').toUpperCase();
+        if (s.includes('RECHAZ') || s.includes('REVOC')) return 60;
         if (s.includes('APOSTILL')) return 50;
         if (s.includes('CERTIFICAD')) return 40;
         if (s.includes('VERIFICAD')) return 30;
         if (s.includes('COTEJO')) return 20;
-        if (s.includes('RECHAZ')) return 15;
         return 10;
       };
 
