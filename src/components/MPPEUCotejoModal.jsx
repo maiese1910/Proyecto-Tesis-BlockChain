@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { isMetaMaskInstalled } from '../services/web3Service';
 import { resolveDocumentUrl, resolveFallbackDocumentUrl, dataURLtoBlob } from '../services/documentStorage';
 import { createPortal } from 'react-dom';
@@ -38,6 +38,23 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
   const [imageLoading, setImageLoading] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const viewerRef = useRef(null);
+  const dragStateRef = useRef({ active: false, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0 });
+
+  useEffect(() => {
+    const el = viewerRef.current;
+    if (!el) return;
+    const onNativeWheel = (e) => {
+      if (isPdfDoc || !docImage) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const delta = e.deltaY < 0 ? 0.2 : -0.2;
+      setZoom(prev => Math.min(4, Math.max(1, Number((prev + delta).toFixed(2)))));
+    };
+    el.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onNativeWheel);
+  }, [isPdfDoc, docImage]);
 
   useEffect(() => {
     let isMounted = true;
@@ -91,8 +108,8 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
     setChecks(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const handleZoomIn = () => setZoom(prev => Math.min(2.5, prev + 0.25));
-  const handleZoomOut = () => setZoom(prev => Math.max(0.75, prev - 0.25));
+  const handleZoomIn = () => setZoom(prev => Math.min(4, Number((prev + 0.25).toFixed(2))));
+  const handleZoomOut = () => setZoom(prev => Math.max(1, Number((prev - 0.25).toFixed(2))));
   const handleRotate = () => setRotation(prev => (prev + 90) % 360);
   const handleResetView = () => {
     setZoom(1);
@@ -316,27 +333,42 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
               )}
             </div>
 
-            {/* Contenedor Interactivo de la Imagen del Título */}
+            {/* Contenedor Interactivo de la Imagen del Título (Wheel Zoom + Drag-to-Pan + Scroll) */}
             <div
-              onWheel={(e) => {
-                if (isPdfDoc || !docImage) return;
-                if (e.ctrlKey || zoom > 1) {
-                  e.preventDefault();
-                  setZoom(prev => Math.min(3, Math.max(0.75, Number((prev + (e.deltaY < 0 ? 0.15 : -0.15)).toFixed(2)))));
-                }
+              ref={viewerRef}
+              onMouseDown={(e) => {
+                if (isPdfDoc || !docImage || zoom <= 1) return;
+                const el = viewerRef.current;
+                if (!el) return;
+                dragStateRef.current = {
+                  active: true,
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  scrollLeft: el.scrollLeft,
+                  scrollTop: el.scrollTop
+                };
+                setIsDragging(true);
               }}
+              onMouseMove={(e) => {
+                if (!dragStateRef.current.active || !viewerRef.current) return;
+                const el = viewerRef.current;
+                el.scrollLeft = dragStateRef.current.scrollLeft - (e.clientX - dragStateRef.current.startX);
+                el.scrollTop = dragStateRef.current.scrollTop - (e.clientY - dragStateRef.current.startY);
+              }}
+              onMouseUp={() => { dragStateRef.current.active = false; setIsDragging(false); }}
+              onMouseLeave={() => { dragStateRef.current.active = false; setIsDragging(false); }}
               style={{
                 position: 'relative',
                 width: '100%',
-                minHeight: '380px',
-                maxHeight: '480px',
+                height: '460px',
                 background: '#1a1d21',
                 borderRadius: '12px',
                 border: '1px solid var(--border)',
-                display: 'flex',
-                alignItems: zoom > 1 && !isPdfDoc ? 'flex-start' : 'center',
-                justifyContent: zoom > 1 && !isPdfDoc ? 'flex-start' : 'center',
+                display: zoom > 1 && !isPdfDoc ? 'block' : 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
                 overflow: 'auto',
+                cursor: !isPdfDoc && docImage ? (zoom > 1 ? (isDragging ? 'grabbing' : 'grab') : 'zoom-in') : 'default',
                 userSelect: 'none'
               }}
             >
@@ -363,18 +395,21 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
                   <img
                     src={docImage}
                     alt={`Pergamino Digital - ${displayOwnerName}`}
+                    draggable={false}
+                    onClick={() => { if (zoom === 1) setZoom(2); }}
                     onError={async () => {
                       const fallback = await resolveFallbackDocumentUrl(record, docImage);
                       setDocImage(fallback || null);
                     }}
                     style={{
+                      display: 'block',
                       width: zoom > 1 ? `${zoom * 100}%` : 'auto',
                       maxWidth: zoom > 1 ? 'none' : '100%',
-                      maxHeight: zoom > 1 ? 'none' : '460px',
+                      maxHeight: zoom > 1 ? 'none' : '456px',
                       height: 'auto',
                       objectFit: 'contain',
                       transform: rotation ? `rotate(${rotation}deg)` : 'none',
-                      transition: 'width 0.15s ease, transform 0.2s cubic-bezier(0.2, 0, 0, 1)',
+                      transition: isDragging ? 'none' : 'width 0.12s ease, transform 0.2s cubic-bezier(0.2, 0, 0, 1)',
                       boxShadow: '0 10px 30px rgba(0, 0, 0, 0.4)'
                     }}
                   />
