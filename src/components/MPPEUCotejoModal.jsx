@@ -34,6 +34,7 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
   const [notes, setNotes] = useState('');
   const [signingMode, setSigningMode] = useState(isMetaMaskInstalled() ? 'metamask' : 'custodial');
   const [docImage, setDocImage] = useState(null);
+  const [isPdfDoc, setIsPdfDoc] = useState(false);
   const [imageLoading, setImageLoading] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
@@ -47,11 +48,17 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
     resolveDocumentUrl(record)
       .then(url => {
         if (!isMounted) return;
+        const raw = String(url || '');
+        const detectedPdf = Boolean(
+          raw.toLowerCase().includes('.pdf') ||
+          raw.startsWith('data:application/pdf')
+        );
+        setIsPdfDoc(detectedPdf);
         let finalUrl = url;
-        if (url && typeof url === 'string' && url.startsWith('data:application/pdf')) {
-          const pdfBlob = dataURLtoBlob(url);
-          if (pdfBlob && typeof URL !== 'undefined' && URL.createObjectURL) {
-            objectUrlToRevoke = URL.createObjectURL(pdfBlob);
+        if (raw.startsWith('data:')) {
+          const blob = dataURLtoBlob(raw);
+          if (blob && typeof URL !== 'undefined' && URL.createObjectURL) {
+            objectUrlToRevoke = URL.createObjectURL(blob);
             finalUrl = objectUrlToRevoke;
           }
         }
@@ -310,30 +317,39 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
             </div>
 
             {/* Contenedor Interactivo de la Imagen del Título */}
-            <div style={{
-              position: 'relative',
-              width: '100%',
-              minHeight: '380px',
-              maxHeight: '480px',
-              background: '#1a1d21',
-              borderRadius: '12px',
-              border: '1px solid var(--border)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              overflow: 'hidden',
-              userSelect: 'none'
-            }}>
+            <div
+              onWheel={(e) => {
+                if (isPdfDoc || !docImage) return;
+                if (e.ctrlKey || zoom > 1) {
+                  e.preventDefault();
+                  setZoom(prev => Math.min(3, Math.max(0.75, Number((prev + (e.deltaY < 0 ? 0.15 : -0.15)).toFixed(2)))));
+                }
+              }}
+              style={{
+                position: 'relative',
+                width: '100%',
+                minHeight: '380px',
+                maxHeight: '480px',
+                background: '#1a1d21',
+                borderRadius: '12px',
+                border: '1px solid var(--border)',
+                display: 'flex',
+                alignItems: zoom > 1 && !isPdfDoc ? 'flex-start' : 'center',
+                justifyContent: zoom > 1 && !isPdfDoc ? 'flex-start' : 'center',
+                overflow: 'auto',
+                userSelect: 'none'
+              }}
+            >
               {imageLoading ? (
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.7rem', color: '#ffffff' }}>
                   <RotateCw size={24} className="animate-spin" />
                   <span style={{ fontSize: '0.82rem' }}>Recuperando pergamino digital de Storage...</span>
                 </div>
               ) : docImage ? (
-                (docImage.toLowerCase().includes('.pdf') || docImage.startsWith('data:application/pdf') || docImage.startsWith('blob:')) ? (
+                isPdfDoc ? (
                   <iframe
                     src={docImage}
-                    title={`Pergamino Digital - ${record.ownerName}`}
+                    title={`Pergamino Digital - ${displayOwnerName}`}
                     style={{
                       width: '100%',
                       height: '460px',
@@ -346,17 +362,19 @@ const MPPEUCotejoModal = ({ record, onClose, onConfirmCertify, onReject, loading
                 ) : (
                   <img
                     src={docImage}
-                    alt={`Pergamino Digital - ${record.ownerName}`}
+                    alt={`Pergamino Digital - ${displayOwnerName}`}
                     onError={async () => {
                       const fallback = await resolveFallbackDocumentUrl(record, docImage);
                       setDocImage(fallback || null);
                     }}
                     style={{
-                      maxWidth: '100%',
-                      maxHeight: '460px',
+                      width: zoom > 1 ? `${zoom * 100}%` : 'auto',
+                      maxWidth: zoom > 1 ? 'none' : '100%',
+                      maxHeight: zoom > 1 ? 'none' : '460px',
+                      height: 'auto',
                       objectFit: 'contain',
-                      transform: `scale(${zoom}) rotate(${rotation}deg)`,
-                      transition: 'transform 0.2s cubic-bezier(0.2, 0, 0, 1)',
+                      transform: rotation ? `rotate(${rotation}deg)` : 'none',
+                      transition: 'width 0.15s ease, transform 0.2s cubic-bezier(0.2, 0, 0, 1)',
                       boxShadow: '0 10px 30px rgba(0, 0, 0, 0.4)'
                     }}
                   />
