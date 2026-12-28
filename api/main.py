@@ -2775,7 +2775,32 @@ def register_blockchain_document():
     _save_records_cache()
 
     supabase_rec = {k: v for k, v in new_rec.items() if k not in ("file_hash", "opt_file_hash")}
-    _safe_supabase_upsert_record(supabase_rec)
+    # Evitar guardar data URLs gigantes (>350 KB) en una columna de texto de Postgres si falla/satura PostgREST:
+    # primero intentar subir a Supabase Storage bucket 'documentos' para guardar solo una URL pública corta.
+    raw_doc_url = str(supabase_rec.get("document_url") or "")
+    if supabase and raw_doc_url.startswith("data:") and len(raw_doc_url) > 350_000 and "," in raw_doc_url:
+        try:
+            header, b64_part = raw_doc_url.split(",", 1)
+            raw_bytes = base64.b64decode(b64_part)
+            is_pdf_u = "pdf" in header.lower()
+            ext_u = "pdf" if is_pdf_u else ("png" if "png" in header.lower() else "jpg")
+            ctype_u = "application/pdf" if is_pdf_u else f"image/{ext_u}"
+            clean_h_u = re.sub(r'[^a-zA-Z0-9_\-]', '', str(new_rec.get("hash") or "doc"))
+            storage_name = f"titulos/{clean_h_u}_{int(datetime.datetime.utcnow().timestamp())}.{ext_u}"
+            supabase.storage.from_("documentos").upload(storage_name, raw_bytes, {"content-type": ctype_u, "upsert": "true"})
+            pub_u = supabase.storage.from_("documentos").get_public_url(storage_name)
+            if pub_u:
+                new_rec["document_url"] = pub_u
+                supabase_rec["document_url"] = pub_u
+        except Exception as st_err:
+            logger.info(f"No se pudo offloadear dataURL a Supabase Storage: {st_err}")
+
+    saved_ok = _safe_supabase_upsert_record(supabase_rec)
+    if not saved_ok and len(str(supabase_rec.get("document_url") or "")) > 100_000:
+        # Garantizar persistencia de TODOS los metadatos entre instancias Vercel aunque el blob inline sea muy grande
+        supabase_rec_no_blob = dict(supabase_rec)
+        supabase_rec_no_blob["document_url"] = ""
+        _safe_supabase_upsert_record(supabase_rec_no_blob)
 
     proof_token = _create_verification_proof(new_rec)
     increment_stat("docs_prevalidados", 1, log_entry=f"SOLICITUD: Trámite {new_rec['solicitud_code']} emitido para {new_rec['owner_name']}.")
@@ -3053,7 +3078,14 @@ def get_all_records():
             if res.data:
                 db_records = [map_record(r) for r in res.data]
         except Exception as e:
-            logger.warning(f"Error obteniendo records de Supabase: {e}")
+            logger.warning(f"Error obteniendo records completos de Supabase ({e}); intentando proyección ligera...")
+            try:
+                light_cols = "hash,owner_name,cedula,account_cedula,account_owner,account_email,document_type,solicitud_code,tomo,folio,libro,tx_hash,status,mppeu_verified,mppre_verified,apostille_number,rejection_reason,created_at,estado,municipio,sede_taquilla,form_data"
+                res_light = supabase.table("records").select(light_cols).order("created_at", desc=True).execute()
+                if res_light.data:
+                    db_records = [map_record(r) for r in res_light.data]
+            except Exception as e2:
+                logger.warning(f"Error en proyección ligera de Supabase: {e2}")
 
     memory_records = [map_record(r) for r in _records_memory]
     final_records = _merge_records_lists(memory_records, db_records)
