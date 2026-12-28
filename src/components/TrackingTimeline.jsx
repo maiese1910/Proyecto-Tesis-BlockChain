@@ -113,9 +113,9 @@ const TrackingTimeline = ({ user, onNavigate, onVerifyHash }) => {
                 sarenVerified: Boolean(item.sarenVerified || item.saren_verified),
                 mppreVerified: Boolean(item.mppreVerified || item.mppre_verified),
                 apostilleNumber: item.apostilleNumber || item.apostille_number || null,
-                tomo: item.tomo || 'XVIII',
-                folio: item.folio || '142',
-                libro: item.libro || 'Grados 2026',
+                tomo: item.tomo || '',
+                folio: item.folio || '',
+                libro: item.libro || '',
                 documentUrl: item.documentUrl || item.document_url || item.fileUrl || null,
                 document_url: item.documentUrl || item.document_url || item.fileUrl || null
               });
@@ -426,7 +426,9 @@ const TrackingTimeline = ({ user, onNavigate, onVerifyHash }) => {
   const steps = [
     {
       title: 'Etapa 1: Digitalización OCR y Pre-Validación del Título',
-      desc: `Expediente digitalizado (${solicitudDisplay}) con Folio ${latestRecord?.folio || '142'} / Tomo ${latestRecord?.tomo || 'XVIII'} y Hash SHA-256 calculado.`,
+      desc: (latestRecord?.folio || latestRecord?.tomo)
+        ? `Expediente digitalizado (${solicitudDisplay}) con Folio ${latestRecord?.folio || 'N/A'} / Tomo ${latestRecord?.tomo || 'N/A'} y Hash SHA-256 calculado.`
+        : `Expediente digitalizado (${solicitudDisplay}) con datos extraídos por IA y Hash SHA-256 calculado.`,
       status: 'completed',
       icon: <CheckCircle size={17} />
     },
@@ -441,7 +443,9 @@ const TrackingTimeline = ({ user, onNavigate, onVerifyHash }) => {
     {
       title: 'Etapa 3: Auditoría y Certificación GTU (MPPEU)',
       desc: isMppeuDone
-        ? `Certificado por auditor GTU (MPPEU) con firma en Ethereum Sepolia (Tx: ${latestRecord?.txHash && !String(latestRecord.txHash).includes('PENDIENTE') ? latestRecord.txHash.substring(0, 12) + '...' : 'Sepolia On-Chain'}).`
+        ? (latestRecord?.txHash && !String(latestRecord.txHash).includes('PENDIENTE')
+          ? `Certificado por auditor GTU (MPPEU) con firma en Ethereum Sepolia (Tx: ${latestRecord.txHash.substring(0, 12)}...).`
+          : 'Certificado por auditor GTU (MPPEU) — pendiente de anclaje on-chain en Ethereum Sepolia.')
         : 'Presenta tu título original (pergamino) en la taquilla GTU asignada para el cotejo ministerial y certificación on-chain.',
       status: isMppeuDone ? 'completed' : 'current',
       icon: isMppeuDone ? <CheckCircle size={17} /> : <Clock size={17} />

@@ -1133,18 +1133,30 @@ ${web3Account ? `Billetera Web3 Auditor: ${web3Account}` : 'Firma Custodial de R
 
 
 
-  // Métricas calculadas
-
-  const totalCount = records.length;
-
-  const verifiedCount = records.filter(r => (r.status || '').includes('Verificado') || (r.status || '').includes('CERTIFICADO_MPPEU') || (r.status || '').includes('APOSTILLADO_MPPRE') || r.mppeuVerified).length;
-
-  const rejectedCount = records.filter(r => {
+  // Métricas calculadas con coherencia estricta según el ente ministerial activo
+  const isRecRejected = (r) => {
     const st = String(r.status || '').toLowerCase();
     return Boolean(r.rejected || st.includes('rechazado') || st.includes('revocado'));
-  }).length;
+  };
+  const isRecApostilled = (r) => Boolean(r.mppreVerified || (r.status || '').includes('APOSTILLADO_MPPRE'));
+  const isRecMppeuSealed = (r) => Boolean(r.mppeuVerified || (r.status || '').includes('CERTIFICADO_MPPEU') || isRecApostilled(r));
+  const isRecSarenDone = (r) => Boolean(r.sarenVerified || r.pubCode || (r.status || '').includes('SAREN') || (r.status || '').includes('PROTOCOLIZADO'));
 
-  const pendingCount = totalCount - verifiedCount - rejectedCount;
+  const scopedRecords = ministerialMode === 'MPPRE'
+    ? records.filter(r => isRecMppeuSealed(r) || isRecRejected(r))
+    : records;
+
+  const totalCount = scopedRecords.length;
+
+  const verifiedCount = ministerialMode === 'MPPRE'
+    ? scopedRecords.filter(r => !isRecRejected(r) && isRecApostilled(r)).length
+    : ministerialMode === 'SAREN'
+    ? scopedRecords.filter(r => !isRecRejected(r) && isRecSarenDone(r)).length
+    : scopedRecords.filter(r => !isRecRejected(r) && (isRecMppeuSealed(r) || (r.status || '').includes('Verificado'))).length;
+
+  const rejectedCount = scopedRecords.filter(isRecRejected).length;
+
+  const pendingCount = Math.max(0, totalCount - verifiedCount - rejectedCount);
 
   const efficiencyRate = totalCount > 0 ? (((verifiedCount + rejectedCount) / totalCount) * 100).toFixed(1) : '100.0';
 
@@ -4350,7 +4362,7 @@ ${web3Account ? `Billetera Web3 Auditor: ${web3Account}` : 'Firma Custodial de R
 
                       }}>
 
-                        <Building2 size={12} /> Cotejo GTU
+                        <Building2 size={12} /> {ministerialMode === 'MPPRE' ? 'Pendiente Apostilla' : 'Cotejo GTU'}
 
                       </span>
 
